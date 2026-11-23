@@ -373,7 +373,7 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument(
         "--quality",
-        choices=("low", "medium", "high", "extreme"),
+        choices=("low", "medium", "high", "extreme", "sharp"),
         default=os.environ.get("FIPMESH_COLMAP_QUALITY", "high"),
         help="Quality preset for dense reconstruction options (default: high).",
     )
@@ -747,6 +747,35 @@ def apply_quality_preset(args: argparse.Namespace) -> None:
             "fusion_max_reproj_error": 1.5,
             "fusion_max_depth_error": 0.006,
             "fusion_max_normal_error": 8.0,
+            "match_guided": 1,
+            "match_max_num_matches": 65536,
+        },
+        # Dense stereo on the photos at their full size. Measured on a 4032 px
+        # turntable scan (2026-11-23): two independent photo sets agree on the
+        # extra relief (it is real, not noise), and 1600 px keeps under half of
+        # it. The matching settings stay at medium's: high/extreme's extra
+        # iterations and wider windows cost more time and smooth more. Fusion
+        # is tighter (depth error 0.3% instead of 1%, 1 px reprojection), so
+        # it averages fewer mismatched pixels into each point and leaves fewer
+        # holes on plain faces. 16384 = no downscaling (the code clamps -1).
+        "sharp": {
+            "sift_max_image_size": 2400,
+            "sift_max_num_features": 16000,
+            "sift_peak_threshold": 0.0045,
+            "sift_edge_threshold": 12.0,
+            "sift_domain_size_pooling": 1,
+            "sift_estimate_affine_shape": 0,
+            "patch_match_max_image_size": 16384,
+            "fusion_max_image_size": 16384,
+            "patch_match_window_radius": 5,
+            "patch_match_num_samples": 15,
+            "patch_match_num_iterations": 5,
+            "patch_match_filter_min_ncc": 0.10,
+            "patch_match_filter_min_consistent": 2,
+            "fusion_min_num_pixels": 3,
+            "fusion_max_reproj_error": 1.0,
+            "fusion_max_depth_error": 0.003,
+            "fusion_max_normal_error": 10.0,
             "match_guided": 1,
             "match_max_num_matches": 65536,
         },

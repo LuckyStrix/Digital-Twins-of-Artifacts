@@ -42,7 +42,7 @@ REMBG_MODELS = [
     "ben_custom",
 ]
 
-COLMAP_QUALITIES = ["extreme", "high", "medium", "low"]
+COLMAP_QUALITIES = ["sharp", "extreme", "high", "medium", "low"]
 
 # "(COLMAP default)" means: don't set FIPMESH_COLMAP_CAMERA_MODEL at all.
 CAMERA_MODEL_DEFAULT = "(COLMAP default)"

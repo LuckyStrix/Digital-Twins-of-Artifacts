@@ -92,6 +92,7 @@ def test_fit_fusion_size_reads_the_workspace(mvs, tmp_path):
     for i in range(3):
         Image.new("RGB", (400, 300)).save(ws / "images" / "cam1" / f"{i:04d}.jpg")
     assert mvs.fit_fusion_size(ws, 400, 1, True) == 400             # 1 GB is plenty
-    per_full = 400 * 300 * mvs.FUSION_BYTES_PER_PIXEL * 3
-    got = mvs.fusion_size_for_budget([(400, 300)] * 3, 400, per_full / 4)
-    assert 195 <= got <= 200                                        # half the side = a quarter of the pixels
+    per_full = 4000 * 3000 * mvs.FUSION_BYTES_PER_PIXEL * 3
+    got = mvs.fusion_size_for_budget([(4000, 3000)] * 3, 4000, per_full / 4)
+    assert 1990 <= got <= 2000                                      # half the side = a quarter of the pixels
+    assert mvs.fusion_size_for_budget([(4000, 3000)] * 3, 4000, 1.0) == 256   # never below 256 px

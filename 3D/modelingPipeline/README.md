@@ -264,9 +264,12 @@ full detail on any field.
 
 - **Quality** — `extreme`/`high`/`medium`/`low` preset controlling COLMAP's
   internal image-size and matching trade-offs (higher = slower, more detail).
-  `sharp` runs dense stereo on the full-size photos with medium's matching and
-  tighter fusion: the most real surface relief (about twice medium's fine
-  relief on a 4032 px scan), at roughly 3x medium's dense-stereo time.
+  `sharp` runs dense stereo on the full-size photos with medium's matching, and
+  fuses the depth maps at about half size with tighter tolerances: on a 4032 px
+  scan its fused cloud kept 1.7x medium's fine relief and 1.6x its coarse relief
+  (checked against two independent photo sets), at roughly 3-4x medium's
+  dense-stereo time (~5 h per 200-photo side on an RTX 5060 Ti). Fusion shrinks
+  further by itself if the depth maps wouldn't fit the fusion cache.
 - **Use GPU** / **GPU index** — enable CUDA dense matching/fusion and pick
   which GPU (`-1` = auto-select).
 - **Image scale (0–1)** — downscale images before feature extraction.

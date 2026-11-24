@@ -757,7 +757,7 @@ def apply_quality_preset(args: argparse.Namespace) -> None:
         # iterations and wider windows cost more time and smooth more. Fusion
         # is tighter (depth error 0.3% instead of 1%, 1 px reprojection), so
         # it averages fewer mismatched pixels into each point and leaves fewer
-        # holes on plain faces. 16384 = no downscaling (the code clamps -1).
+        # holes on plain faces. 16384 = no downscaling for stereo (the code clamps -1).
         "sharp": {
             "sift_max_image_size": 2400,
             "sift_max_num_features": 16000,
@@ -766,7 +766,10 @@ def apply_quality_preset(args: argparse.Namespace) -> None:
             "sift_domain_size_pooling": 1,
             "sift_estimate_affine_shape": 0,
             "patch_match_max_image_size": 16384,
-            "fusion_max_image_size": 16384,
+            # Fusing the full-size depth maps at ~half size kept as much relief as
+            # 2400 px (47% vs 46% of the fine relief, vs 27% for medium) and needs
+            # a quarter of the memory; full size doesn't fit (see fit_fusion_size).
+            "fusion_max_image_size": 2016,
             "patch_match_window_radius": 5,
             "patch_match_num_samples": 15,
             "patch_match_num_iterations": 5,
@@ -1455,6 +1458,12 @@ def run_dense_for_model(
     ], check=True)
 
     # 3. Stereo Fusion
+    fitted = fit_fusion_size(dense_workspace_dir, fusion_max_image_size, fusion_cache_size,
+                             fusion_use_cache)
+    if fitted != fusion_max_image_size:
+        print(f"[{model_label}] fusion size {fusion_max_image_size} -> {fitted} px so the "
+              f"depth maps fit the {'cache' if fusion_use_cache else 'memory'} budget")
+        fusion_max_image_size = fitted
     print(f"[{model_label}] colmap stereo_fusion"
           + (" (masked)" if dense_mask_dir is not None else ""))
     fusion_cmd = [
@@ -1473,6 +1482,66 @@ def run_dense_for_model(
     if dense_mask_dir is not None:
         fusion_cmd += ["--StereoFusion.mask_path", str(dense_mask_dir)]
     subprocess.run(fusion_cmd, check=True)
+
+
+# Bytes StereoFusion holds per pixel of each image: RGB (3) + depth (4) + normal (12).
+FUSION_BYTES_PER_PIXEL = 19
+# Room left for COLMAP's own bookkeeping and the fused points.
+FUSION_BUDGET_SHARE = 0.8
+
+
+def fusion_size_for_budget(sizes: list[tuple[int, int]], max_size: int, budget_bytes: float) -> int:
+    """Largest StereoFusion max_image_size (<= max_size) at which every image's
+    colour, depth and normal maps fit in budget_bytes together.
+
+    Fusion visits neighbouring views over and over: when they don't all fit,
+    COLMAP's cache evicts and reloads them for every image, single-threaded, so
+    a fusion that takes minutes ran for 5 h without finishing image 1 (200
+    full-size 4032 px views in a 16 GB cache)."""
+    if not sizes or budget_bytes <= 0:
+        return max_size
+    def need(limit: int) -> float:
+        total = 0.0
+        for w, h in sizes:
+            f = min(1.0, limit / max(w, h))
+            total += (w * f) * (h * f)
+        return total * FUSION_BYTES_PER_PIXEL
+    if need(max_size) <= budget_bytes:
+        return max_size
+    lo, hi = 256, max_size
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if need(mid) <= budget_bytes:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def _total_ram_bytes() -> float:
+    try:
+        return float(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, ValueError, OSError):
+        return 0.0
+
+
+def fit_fusion_size(dense_workspace_dir: Path, max_size: int, cache_gb: int, use_cache: bool) -> int:
+    """fusion_size_for_budget for the undistorted images in a dense workspace;
+    the budget is the fusion cache, or most of RAM when the cache is off."""
+    try:
+        from PIL import Image
+    except Exception:
+        return max_size
+    sizes = []
+    for f in sorted((dense_workspace_dir / "images").rglob("*")):
+        if f.is_file():
+            try:
+                with Image.open(f) as im:
+                    sizes.append(im.size)
+            except Exception:
+                continue
+    budget = (cache_gb * 1024 ** 3) if use_cache else _total_ram_bytes()
+    return fusion_size_for_budget(sizes, max_size, budget * FUSION_BUDGET_SHARE)
 
 
 def try_align_cloud_to_base(source, target):

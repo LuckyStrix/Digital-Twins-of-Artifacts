@@ -76,9 +76,9 @@ def test_bake_reproduces_stripes(tm, tmp_path):
     views = [_view(tm, photo)]
     uv = tm.unwrap(mesh, 1024, 1)
     face_id, bary = tm.rasterize(uv, 1024)
-    label = tm.select_views(mesh, views, 0.2, 2, 0.75)
+    label, score = tm.select_views(mesh, views, 0.2, 2, 0.75)
     assert (label == 0).all()
-    tex, done = tm.bake(mesh, views, label, face_id, bary)
+    tex, done = tm.bake(mesh, views, label, score, face_id, bary)
     assert done[face_id >= 0].all()
 
     V = np.asarray(mesh.vertices)
@@ -107,7 +107,7 @@ def test_pose_moves_cameras_with_mesh(tm, tmp_path):
     mesh.transform(pose)
     mesh.compute_triangle_normals()
     views = [_view(tm, photo, mesh_from_colmap=pose)]
-    label = tm.select_views(mesh, views, 0.2, 0, 0.75)
+    label, _ = tm.select_views(mesh, views, 0.2, 0, 0.75)
     assert (label == 0).all()
 
 
@@ -119,7 +119,7 @@ def test_occluded_faces_get_no_view(tm, tmp_path):
     blocker.translate((0, 0, -30))                # between camera and plane centre
     both = mesh + blocker
     both.compute_triangle_normals()
-    label = tm.select_views(both, [_view(tm, photo)], 0.2, 0, 0.75)
+    label, _ = tm.select_views(both, [_view(tm, photo)], 0.2, 0, 0.75)
     C = np.asarray(both.vertices)[np.asarray(both.triangles)].mean(axis=1)
     hidden = (np.abs(C[:, 0]) < 2) & (np.abs(C[:, 1]) < 2) & (C[:, 2] > -1)
     assert hidden.any() and (label[hidden] == -1).all()
@@ -164,3 +164,38 @@ def test_texture_cmd_sides(tmp_path):
     cmd = texture_cmd(s, paths, mesh, pose, out, "mm")
     assert cmd.count("--side") == 2 and str(tf) in cmd
     assert cmd[cmd.index("--unit-scale") + 1] == "0.001"
+
+
+def test_seam_weights_single_view_inside_blend_at_seam(tm):
+    mesh = _plane(n=10)
+    F = np.asarray(mesh.triangles)
+    C = np.asarray(mesh.vertices)[F].mean(axis=1)
+    label = np.where(C[:, 0] < 0, 0, 1)
+    score = np.ones((len(F), 2), dtype=np.float32)
+    ef, ev, ec = tm._seam_weights(F, label, score)
+    n_src = np.bincount(ef, minlength=len(F))
+    far = np.abs(C[:, 0]) > 6
+    assert (n_src[far] == 1).all()                      # inside a patch: one photo
+    near = np.abs(C[:, 0]) < 1.5
+    assert (n_src[near] == 2).all()                     # along the seam: both
+    # a view the face can't use is never blended in
+    score[:, 1] = 0
+    ef, ev, ec = tm._seam_weights(F, label, score)
+    assert (ev == 0).all()
+
+
+def test_background_fill_is_never_sampled(tm, tmp_path):
+    photo = tmp_path / "p.png"
+    _photo(photo)
+    im = cv2.imread(str(photo))
+    im[:, : W // 2 + 40] = 0                            # left part is the black fill
+    cv2.imwrite(str(photo), im)
+    mesh = _plane()
+    views = [_view(tm, photo)]
+    uv = tm.unwrap(mesh, 512, 1)
+    face_id, bary = tm.rasterize(uv, 512)
+    label = np.zeros(len(mesh.triangles), dtype=np.int64)   # force the view everywhere
+    score = np.ones((len(label), 1), dtype=np.float32)
+    tex, done = tm.bake(mesh, views, label, score, face_id, bary)
+    assert done.any() and (~done[face_id >= 0]).any()
+    assert tex[done].max(axis=1).min() > 4

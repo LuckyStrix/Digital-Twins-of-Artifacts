@@ -14,7 +14,9 @@ Steps:
      (projected pixel area), then smooth the choice so neighbouring faces
      share views where that costs little, which keeps seams few,
   4. copy each texel's colour from its face's photo (bilinear, with the
-     COLMAP camera's own distortion), and bleed colour into the gutters,
+     COLMAP camera's own distortion), fading between the two photos over
+     the faces along a seam, never sampling the photos' black background
+     fill, and bleed colour into the gutters,
   5. write a GLB with the texture embedded.
 
 Cameras come from each side's scaled COLMAP model. Side 2's cameras are moved
@@ -253,7 +255,7 @@ def select_views(mesh: o3d.geometry.TriangleMesh, views: list[View],
         log(f"smoothing pass {it + 1}: {int(good.sum()):,} faces relabelled")
     used = np.unique(label[label >= 0])
     log(f"views used: {len(used)} of {nV}")
-    return label
+    return label, score
 
 
 def _face_neighbours(F: np.ndarray) -> np.ndarray:
@@ -274,38 +276,125 @@ def _face_neighbours(F: np.ndarray) -> np.ndarray:
 
 # ── colour sampling ───────────────────────────────────────────────────────────
 
+def _seam_weights(F: np.ndarray, label: np.ndarray, score: np.ndarray, top: int = 3):
+    """Per face, the views to blend and each one's weight at the face's corners.
+
+    A corner's weight for view v is the share of the corner vertex's faces
+    labelled v, so inside a patch a texel uses only the patch's photo, and
+    across a seam the two photos fade into each other over one face instead
+    of switching at a triangle edge. (face, view) pairs the face can't use
+    (occluded, background, too oblique) are dropped; the face's own label is
+    always kept so every labelled face has a source.
+    Returns (face, view, coeff (M,3)) sorted by face."""
+    nF = len(F)
+    corner_v = F.reshape(-1)
+    corner_l = np.repeat(label, 3)
+    ok = corner_l >= 0
+    nL = score.shape[1] + 1
+    key = corner_v[ok].astype(np.int64) * nL + corner_l[ok]
+    uk, cnt = np.unique(key, return_counts=True)
+    vtx, lab = uk // nL, uk % nL
+    tot = np.bincount(vtx, weights=cnt, minlength=int(F.max()) + 1)
+    frac = cnt / tot[vtx]
+    # keep each vertex's `top` most common labels
+    order = np.lexsort((-frac, vtx))
+    vtx, lab, frac = vtx[order], lab[order], frac[order]
+    first = np.r_[0, np.nonzero(np.diff(vtx))[0] + 1]
+    rank = np.arange(len(vtx)) - np.repeat(first, np.diff(np.r_[first, len(vtx)]))
+    keep = rank < top
+    vtx, lab, frac = vtx[keep], lab[keep], frac[keep]
+    start = np.full(int(F.max()) + 2, 0, dtype=np.int64)
+    np.add.at(start, vtx + 1, 1)
+    start = np.cumsum(start)
+    # expand per face corner: (face, corner, view, frac)
+    rows_f, rows_c, rows_v, rows_w = [], [], [], []
+    for c in range(3):
+        v = F[:, c]
+        n = start[v + 1] - start[v]
+        fi = np.repeat(np.arange(nF), n)
+        idx = np.repeat(start[v], n) + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))
+        rows_f.append(fi); rows_c.append(np.full(len(fi), c)); rows_v.append(lab[idx]); rows_w.append(frac[idx])
+    lf = np.nonzero(label >= 0)[0]                      # the face's own label, tiny weight
+    for c in range(3):
+        rows_f.append(lf); rows_c.append(np.full(len(lf), c)); rows_v.append(label[lf])
+        rows_w.append(np.full(len(lf), 1e-3))
+    f = np.concatenate(rows_f); c = np.concatenate(rows_c)
+    v = np.concatenate(rows_v); w = np.concatenate(rows_w)
+    usable = score[f, v] > 0
+    f, c, v, w = f[usable], c[usable], v[usable], w[usable]
+    key = f.astype(np.int64) * nL + v
+    uk, inv = np.unique(key, return_inverse=True)
+    coeff = np.zeros((len(uk), 3), dtype=np.float32)
+    np.add.at(coeff, (inv, c), w)
+    return (uk // nL).astype(np.int64), (uk % nL).astype(np.int64), coeff
+
+
+def _bad_pixels(im: np.ndarray, grow: int = 3) -> np.ndarray:
+    """The flat black fill of a processed photo, grown a few pixels so
+    bilinear samples never mix it in."""
+    bad = (im.max(axis=2) <= 4).astype(np.uint8)
+    if grow > 0:
+        bad = cv2.dilate(bad, np.ones((2 * grow + 1, 2 * grow + 1), np.uint8))
+    return bad.astype(bool)
+
+
 def bake(mesh: o3d.geometry.TriangleMesh, views: list[View], label: np.ndarray,
-         face_id: np.ndarray, bary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+         score: np.ndarray, face_id: np.ndarray, bary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     size = face_id.shape[0]
     V = np.asarray(mesh.vertices, dtype=np.float64)
     F = np.asarray(mesh.triangles, dtype=np.int64)
-    tex = np.zeros((size, size, 3), dtype=np.uint8)
-    done = np.zeros((size, size), dtype=bool)
-    ys, xs = np.nonzero(face_id >= 0)
-    fids = face_id[ys, xs]
-    lab = label[fids]
-    order = np.argsort(lab, kind="stable")
-    ys, xs, fids, lab = ys[order], xs[order], fids[order], lab[order]
-    bounds = np.searchsorted(lab, np.arange(-1, len(views) + 1))
+    ef, ev, ec = _seam_weights(F, label, score)
+    log(f"blend sources: {len(ef):,} (face, photo) pairs for {int((label >= 0).sum()):,} faces")
+
+    flat = face_id.reshape(-1)
+    texels = np.nonzero(flat >= 0)[0].astype(np.int64)
+    tf = flat[texels]
+    # entries: every texel x every source of its face
+    fstart = np.searchsorted(ef, np.arange(len(F) + 1))
+    n = fstart[tf + 1] - fstart[tf]
+    t_idx = np.repeat(texels, n)
+    e_idx = np.repeat(fstart[tf], n) + (np.arange(int(n.sum())) - np.repeat(np.cumsum(n) - n, n))
+    del n
+    view_of = ev[e_idx]
+    order = np.argsort(view_of, kind="stable")
+    t_idx, e_idx, view_of = t_idx[order], e_idx[order], view_of[order]
+    del order
+    bounds = np.searchsorted(view_of, np.arange(len(views) + 1))
+    log(f"blend samples: {len(t_idx):,} for {len(texels):,} texels")
+
+    acc = np.zeros((size * size, 3), dtype=np.float32)
+    wsum = np.zeros(size * size, dtype=np.float32)
+    bflat = bary.reshape(-1, 2)
     for vi in range(len(views)):
-        s, e = bounds[vi + 1], bounds[vi + 2]
+        s, e = bounds[vi], bounds[vi + 1]
         if e <= s:
             continue
         view = views[vi]
         im = cv2.imread(str(view.path), cv2.IMREAD_COLOR)
         if im is None:
             continue
+        bad = _bad_pixels(im)
         for c0 in range(s, e, 4_000_000):
             c1 = min(e, c0 + 4_000_000)
-            yy, xx, ff = ys[c0:c1], xs[c0:c1], fids[c0:c1]
-            w = bary[yy, xx].astype(np.float64)
-            tri = V[F[ff]]
-            X = tri[:, 0] * (1 - w[:, :1] - w[:, 1:]) + tri[:, 1] * w[:, :1] + tri[:, 2] * w[:, 1:]
+            tt, ee = t_idx[c0:c1], e_idx[c0:c1]
+            w12 = bflat[tt].astype(np.float64)
+            b3 = np.column_stack([1 - w12[:, 0] - w12[:, 1], w12])
+            tri = V[F[ef[ee]]]
+            X = np.einsum("nc,ncd->nd", b3, tri)
             uvp, _ = project(view.cam, view.img, X)
-            tex[yy, xx] = _sample(im, uvp)[:, ::-1]
-            done[yy, xx] = True
-    log(f"baked {int(done.sum()):,} texels from {len(views)} views")
-    return tex, done
+            wt = np.einsum("nc,nc->n", b3, ec[ee]).astype(np.float32)
+            px = np.clip(np.round(uvp[:, 0] - 0.5).astype(np.int64), 0, im.shape[1] - 1)
+            py = np.clip(np.round(uvp[:, 1] - 0.5).astype(np.int64), 0, im.shape[0] - 1)
+            wt[bad[py, px]] = 0.0
+            col = _sample(im, uvp)[:, ::-1].astype(np.float32)
+            acc[tt] += col * wt[:, None]          # one entry per texel per view: no duplicates here
+            wsum[tt] += wt
+    done = wsum > 1e-6
+    tex = np.zeros((size * size, 3), dtype=np.uint8)
+    tex[done] = np.clip(acc[done] / wsum[done, None] + 0.5, 0, 255).astype(np.uint8)
+    log(f"baked {int(done.sum()):,} texels from {len(views)} views "
+        f"({int((flat >= 0).sum() - done.sum()):,} with no clean sample)")
+    return tex.reshape(size, size, 3), done.reshape(size, size)
 
 
 def _sample(im: np.ndarray, uv_px: np.ndarray) -> np.ndarray:
@@ -448,8 +537,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--size", type=int, default=8192, help="texture width/height in pixels")
     ap.add_argument("--unit-scale", type=float, default=1.0, help="multiply positions on export (0.001: mm -> m)")
     ap.add_argument("--min-cos", type=float, default=0.2, help="ignore views more oblique than this")
-    ap.add_argument("--smooth-iters", type=int, default=6)
-    ap.add_argument("--keep-ratio", type=float, default=0.75,
+    ap.add_argument("--smooth-iters", type=int, default=10)
+    ap.add_argument("--keep-ratio", type=float, default=0.6,
                     help="switch a face to its neighbours' view if that scores at least this fraction of its best")
     ap.add_argument("--uv-partitions", type=int, default=16, help="UVAtlas parallel partitions")
     ap.add_argument("--jpeg-quality", type=int, default=92)
@@ -473,8 +562,8 @@ def main(argv=None) -> int:
     mesh = prepare_mesh(a.mesh, a.faces)
     uv = unwrap(mesh, a.size, a.uv_partitions)
     face_id, bary = rasterize(uv, a.size)
-    label = select_views(mesh, views, a.min_cos, a.smooth_iters, a.keep_ratio)
-    tex, done = bake(mesh, views, label, face_id, bary)
+    label, score = select_views(mesh, views, a.min_cos, a.smooth_iters, a.keep_ratio)
+    tex, done = bake(mesh, views, label, score, face_id, bary)
     fill_from_vertex_colors(mesh, face_id, bary, tex, done)
     tex = bleed(tex, done)
     write_textured_glb(a.out, mesh, uv, tex, a.unit_scale, a.jpeg_quality)

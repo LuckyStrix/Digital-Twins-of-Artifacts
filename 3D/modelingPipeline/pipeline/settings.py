@@ -277,6 +277,20 @@ REGISTRY: list[Setting] = [
              "after cleanup, so every exported variant (OBJ/PLY/glTF/simplified "
              "glb) shares the same pose.")),
 
+    _S("r_photo_texture", BOOL, False, _RC, "Photo texture",
+       "Bake a photo texture (model_textured.glb)",
+       help=("After Stage 4, decimates the mesh, unwraps it and copies the full-size "
+             "processed photos onto it: for each face, the photo that sees it most "
+             "directly. Ink and other surface marks stay as sharp as the photos, "
+             "however coarse the dense stereo was. Writes model_textured.glb next "
+             "to model.gltf.")),
+    _S("r_texture_size", INT, 8192, _RC, "Photo texture", "Texture size (px)",
+       min=1024, max=16384, step=1024,
+       help="Width and height of the square texture image."),
+    _S("r_texture_faces", INT, 300000, _RC, "Photo texture", "Textured mesh faces",
+       min=0, max=5000000, step=50000,
+       help="Decimate the textured mesh to this many faces (0 = keep every face)."),
+
     # ── Alignment ─────────────────────────────────────────────────────────────
     _S("align_method_var", CHOICE, "all", _AL, "FPFH alignment settings", "Method",
        choices=tuple(ALIGN_METHODS)),
@@ -407,7 +421,7 @@ PERSISTED_KEYS = [
     "r_watertight", "r_flat_back", "r_ring_crop",
     "r_comp_min_ratio", "r_comp_min_tris", "r_comp_max_count",
     "r_smooth_iters", "r_decimate_tris", "r_simplified_target_verts",
-    "r_normalize_pose",
+    "r_normalize_pose", "r_photo_texture", "r_texture_size", "r_texture_faces",
     "align_method_var", "align_voxel_var", "align_samples_var",
     "align_refine_var", "align_thresholds_var", "align_iters_var",
     "align_points_var", "align_tol_var", "align_band_var", "align_robust_var",

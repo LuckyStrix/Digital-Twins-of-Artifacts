@@ -1370,6 +1370,42 @@ def _prepare_fill_masks(dense_workspace_dir: Path, fill: str, erode_px: int,
     return out_dir
 
 
+def dense_speed_config() -> tuple[bool, int]:
+    """(geometric-consistency pass on?, max source images per view; 0 = COLMAP's own).
+
+    PatchMatch computes every depth map twice: photometric, then again for
+    agreement with the neighbouring views' depth maps. That second pass is
+    most of the rest of the dense time. FIPMESH_COLMAP_PATCH_GEOM_CONSISTENCY=0
+    skips it (fusion then reads the photometric maps).
+    FIPMESH_COLMAP_PATCH_MAX_SRC_IMAGES caps how many overlapping photos each
+    depth map is matched against (COLMAP's image_undistorter writes 20)."""
+    geom = os.environ.get("FIPMESH_COLMAP_PATCH_GEOM_CONSISTENCY", "1").strip().lower() not in ("0", "false", "no", "off")
+    return geom, max(0, _env_int("FIPMESH_COLMAP_PATCH_MAX_SRC_IMAGES", 0))
+
+
+def limit_source_images(dense_workspace_dir: Path, n: int) -> int:
+    """Rewrite stereo/patch-match.cfg so each view uses at most `n` source images.
+    Returns the number of views rewritten. Explicit source lists are trimmed;
+    "__auto__, K" becomes "__auto__, min(K, n)"."""
+    cfg = Path(dense_workspace_dir) / "stereo" / "patch-match.cfg"
+    if not cfg.is_file():
+        return 0
+    lines = cfg.read_text().splitlines()
+    views = 0
+    for i in range(1, len(lines), 2):
+        src = lines[i].strip()
+        if src.startswith("__auto__"):
+            parts = [x.strip() for x in src.split(",")]
+            k = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 20
+            lines[i] = f"__auto__, {min(k, n)}"
+        elif src and src != "__all__":
+            names = [x.strip() for x in src.split(",") if x.strip()]
+            lines[i] = ", ".join(names[:n])
+        views += 1
+    cfg.write_text("\n".join(lines) + "\n")
+    return views
+
+
 def run_dense_for_model(
     colmap_bin: str,
     images: Path,
@@ -1444,10 +1480,17 @@ def run_dense_for_model(
                   "fusing without them", file=sys.stderr)
 
     # 2. Patch Match Stereo
+    geom, src_images = dense_speed_config()
+    if src_images > 0:
+        n = limit_source_images(dense_workspace_dir, src_images)
+        print(f"[{model_label}] patch match: at most {src_images} source images per view ({n} views)")
+    if not geom:
+        print(f"[{model_label}] patch match: photometric pass only (no geometric-consistency pass)")
     print(f"[{model_label}] colmap patch_match_stereo")
     subprocess.run([
         colmap_bin, "patch_match_stereo",
         "--workspace_path", str(dense_workspace_dir),
+        "--PatchMatchStereo.geom_consistency", "1" if geom else "0",
         "--PatchMatchStereo.window_radius", str(patch_window_radius),
         "--PatchMatchStereo.num_samples", str(patch_num_samples),
         "--PatchMatchStereo.num_iterations", str(patch_num_iterations),
@@ -1478,6 +1521,7 @@ def run_dense_for_model(
         "--StereoFusion.cache_size", str(fusion_cache_size),
         "--StereoFusion.use_cache", "1" if fusion_use_cache else "0",
         "--StereoFusion.num_threads", str(fusion_threads),
+        "--input_type", "geometric" if geom else "photometric",
     ]
     if dense_mask_dir is not None:
         fusion_cmd += ["--StereoFusion.mask_path", str(dense_mask_dir)]

@@ -149,7 +149,8 @@ Mirrors the `app.py` module docstring:
    `colmap mapper` (`scale/`; see [Absolute scale](#absolute-scale-reference-ring))
 3. **FPFH alignment** — `alignment/run.py` → `output/aligned_cloud/merged_fpfh.ply`
 4. **Mesh reconstruction** — `src/reconstruct_mesh.py` → `output/recon/` and
-   `output/model.gltf` (plus `output/model_simplified.glb` and, if the Inputs
+   `output/model.gltf` (plus `output/model_simplified.glb`, the photo-textured
+   `output/model_textured.glb` when Photo texture is on, and, if the Inputs
    tab's Artifact info Name is set, `output/info.txt`)
 
 ### Run records
@@ -411,6 +412,19 @@ Mirrors `src/reconstruct_mesh.py`'s CLI options (`python3 src/reconstruct_mesh.p
 - **Simplified export** — always also writes `<name>_simplified.glb`: a single
   small vertex-colored binary glTF decimated to roughly **Simplified target
   verts**, meant for dropping straight into a web viewer. Set to 0 to disable.
+- **Photo texture** (checkbox, default on) — after the mesh is written,
+  `src/texture_mesh.py` decimates it to **Textured mesh faces** (default
+  300,000), unwraps it and bakes the full-size processed photos into a
+  **Texture size** square image (default 8192 px), written as
+  `model_textured.glb` (about 15-25 MB). Each face takes the photo that sees it
+  most densely; along the seams between photos the two fade into each other
+  over one face, and the photos' black background fill is never sampled.
+  Cameras come from each side's COLMAP model (side 2 via Stage 3's transform),
+  so surface marks such as ink stay as sharp as the photos whatever the COLMAP
+  quality: `low` at about 100 photos per side gave ink about as legible as
+  `sharp` on a test manuscript, in about a quarter of medium's Stage 2 time.
+  Faces no photo sees (a flat back cap, deep recesses) keep their vertex
+  colour. A failure here only logs a warning. Adds 3-7 minutes.
 - **Pose normalization** (checkbox, default off) — recenters the mesh at the
   origin and rotates it (via PCA on the vertices) so its widest cross-section
   lies in the XY plane and its thinnest axis (tablet thickness) lies along Z —

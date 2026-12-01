@@ -458,6 +458,9 @@ def test_stage4_defaults(s, merged):
         "[stage 4] Reconstructing mesh from merged_fpfh.ply…",
         f"[stage 4] Warning: GLTF not found at {merged / 'recon' / 'recon_mesh_recon.gltf'}",
         "[stage 4] No artifact name set — skipping info.txt",
+        # Photo texture is on by default; this fake Stage 4 writes no mesh.
+        "[stage 4] photo texture: missing recon_mesh_recon.ply or recon_mesh_recon_pose.json",
+        "[stage 4] Warning: photo texture failed; model.gltf is unaffected",
     ]
     assert r.progress[-1] == (3, 100, "Reconstruction complete")
 
@@ -536,6 +539,8 @@ def test_stage4_copies_and_info_txt(s, merged):
         f"[stage 4] GLTF → {merged / 'model.gltf'}",
         f"[stage 4] Simplified GLB → {merged / 'model_simplified.glb'}",
         f"[stage 4] info.txt → {merged / 'info.txt'}",
+        "[stage 4] photo texture: missing recon_mesh_recon.ply or recon_mesh_recon_pose.json",
+        "[stage 4] Warning: photo texture failed; model.gltf is unaffected",
     ]
 
 
@@ -575,3 +580,28 @@ def test_stage_exception_marks_failed(s, monkeypatch):
     assert not r.execute_stage(0)
     assert r.info() == ["[error] stage 1: kaboom"]
     assert r.states[-1] == (0, "failed")
+
+
+def test_stage4_photo_texture_off(s, merged):
+    s["r_photo_texture"] = False
+    r = RecordingRunner(s)
+    assert r.execute_stage(3)
+    assert len(r.calls) == 1
+    assert not any("photo texture" in line for line in r.info())
+
+
+def test_stage4_photo_texture_runs_after_recon(s, merged):
+    recon = merged / "recon"
+    recon.mkdir(parents=True, exist_ok=True)
+    (recon / "recon_mesh_recon.ply").write_bytes(b"ply")
+    (recon / "recon_mesh_recon_pose.json").write_text("[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]")
+    for side in ("side1", "side2"):
+        (merged / f"colmap_{side}" / "sparse" / "0").mkdir(parents=True, exist_ok=True)
+    (merged / "aligned_cloud" / "merged_fpfh_transform.json").write_text("[]")
+    r = RecordingRunner(s)
+    assert r.execute_stage(3)
+    assert len(r.calls) == 2
+    cmd = r.calls[1][0]
+    assert cmd[1].endswith("texture_mesh.py")
+    assert cmd[cmd.index("--out") + 1] == str(merged / "model_textured.glb")
+    assert cmd.count("--side") == 2

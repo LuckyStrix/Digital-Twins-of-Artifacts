@@ -277,13 +277,15 @@ REGISTRY: list[Setting] = [
              "after cleanup, so every exported variant (OBJ/PLY/glTF/simplified "
              "glb) shares the same pose.")),
 
-    _S("r_photo_texture", BOOL, False, _RC, "Photo texture",
+    _S("r_photo_texture", BOOL, True, _RC, "Photo texture",
        "Bake a photo texture (model_textured.glb)",
        help=("After Stage 4, decimates the mesh, unwraps it and copies the full-size "
              "processed photos onto it: for each face, the photo that sees it most "
              "directly. Ink and other surface marks stay as sharp as the photos, "
-             "however coarse the dense stereo was. Writes model_textured.glb next "
-             "to model.gltf.")),
+             "however coarse the dense stereo was, so a low or medium COLMAP "
+             "quality is usually enough. Writes model_textured.glb next to "
+             "model.gltf; adds a few minutes to Stage 4. If it fails, the other "
+             "outputs are unaffected.")),
     _S("r_texture_size", INT, 8192, _RC, "Photo texture", "Texture size (px)",
        min=1024, max=16384, step=1024,
        help="Width and height of the square texture image."),

@@ -199,3 +199,9 @@ def test_background_fill_is_never_sampled(tm, tmp_path):
     tex, done = tm.bake(mesh, views, label, score, face_id, bary)
     assert done.any() and (~done[face_id >= 0]).any()
     assert tex[done].max(axis=1).min() > 4
+
+
+def test_photo_texture_is_on_by_default():
+    from pipeline.settings import BY_KEY, PERSISTED_KEYS
+    assert BY_KEY["r_photo_texture"].default is True
+    assert {"r_photo_texture", "r_texture_size", "r_texture_faces"} <= set(PERSISTED_KEYS)

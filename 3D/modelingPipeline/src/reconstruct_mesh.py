@@ -1508,6 +1508,11 @@ def default_obj_texture_map_path(obj_path: Path) -> Path:
     return obj_path.with_suffix(".png")
 
 
+def pose_json_path(mesh_path: Path) -> Path:
+    """4x4 JSON: the written mesh's frame from the input cloud's frame."""
+    return mesh_path.with_name(mesh_path.stem + "_pose.json")
+
+
 def default_gltf_output_path(mesh_path: Path) -> Path:
     return mesh_path.with_suffix(".gltf")
 
@@ -2380,15 +2385,25 @@ def main() -> int:
     print(f"mesh winding flipped: {'yes' if mesh_winding_flipped else 'no'}")
     mesh.compute_vertex_normals()
 
+    mesh_from_input = np.eye(4)
     if args.normalize_pose and len(mesh.vertices) > 0:
         _step("normalize pose (center + flatten cross-section)")
         pose_transform = compute_pca_pose(np.asarray(mesh.vertices))
         mesh.transform(pose_transform)
         pcd.transform(pose_transform)
+        mesh_from_input = pose_transform
         print("pose:                centered at origin, largest cross-section in XY plane")
         if side1_camera_centers:
             flipped = orient_up_towards_side1(mesh, pcd, pose_transform, side1_camera_centers)
             print(f"pose side1 up:       {'flipped 180deg' if flipped else 'already up'}")
+            if flipped:
+                mesh_from_input = np.diag([1.0, -1.0, -1.0, 1.0]) @ mesh_from_input
+    # The input cloud's frame -> the written mesh's frame (before glTF's unit
+    # scale), so the photo-texture step can put the cameras on the mesh.
+    try:
+        pose_json_path(output_path).write_text(json.dumps(mesh_from_input.tolist(), indent=1))
+    except OSError as exc:
+        print(f"warning: couldn't write {pose_json_path(output_path)} ({exc})", file=sys.stderr)
 
     decimated_mesh = None
     if (

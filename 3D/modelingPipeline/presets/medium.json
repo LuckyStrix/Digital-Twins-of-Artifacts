@@ -1,0 +1,10 @@
+{
+  "_about": "Standard: about 200 photos per side, medium COLMAP quality, photo texture. ~5 h for a two-sided scan (Stage 2 ~3-3.5 h). Stride 2 assumes ~200 photos per camera per side (use 3 for ~300).",
+  "quality_var": "medium",
+  "img_stride_var": 2,
+  "r_photo_texture": true,
+  "r_texture_size": 8192,
+  "r_texture_faces": 300000,
+  "r_texture_web_faces": 100000,
+  "r_texture_web_size": 4096
+}

@@ -418,3 +418,32 @@ def test_scale_tab(tmp_path):
         assert app.settings["scale_ring_var"] is False
         assert app.settings["scale_ring_outer_var"] == 216.4
     run(make_app(tmp_path), body)
+
+
+def test_load_preset_from_command_palette(tmp_path):
+    preset = S.PRESETS_DIR / "low.json"
+
+    async def body(app, pilot):
+        cmds = {c.title: c for c in app.get_system_commands(app.screen)}
+        assert {"Load preset: low", "Load preset: medium", "Load preset: high"} <= set(cmds)
+        cmds["Load preset: low"].callback()
+        await pilot.pause()
+        assert app.settings["quality_var"] == "low"
+        assert app.settings["img_stride_var"] == 4
+        assert app.query_one("#set-quality_var", Select).value == "low"
+        assert app.query_one("#set-r_photo_texture", Checkbox).value is True
+        assert app.settings["erode_px_var"] == S.BY_KEY["erode_px_var"].default   # untouched
+    assert preset.is_file()
+    run(make_app(tmp_path), body)
+
+
+def test_bad_preset_changes_nothing(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"quality_var": "low", "no_such_setting": 1}))
+
+    async def body(app, pilot):
+        before = dict(app.settings)
+        app.load_preset(bad)
+        await pilot.pause()
+        assert dict(app.settings) == before
+    run(make_app(tmp_path), body)

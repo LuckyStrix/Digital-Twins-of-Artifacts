@@ -3,11 +3,14 @@ form, the stage cards, the log and the pipeline runner."""
 
 from __future__ import annotations
 
+from functools import partial
+
 import atexit
 import json
 import os
 import queue
 import signal
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -30,7 +33,7 @@ from pipeline.runner import PipelineRunner
 
 from .screens import ConfirmScreen, IcpDetailsScreen, PathPicker, icp_report_problem
 from .uistate import UI_STATE_PATH, UiState
-from .widgets import LOG_MIN_HEIGHT, LogHandle, LogPane, SettingsForm, StageCard
+from .widgets import LOG_MIN_HEIGHT, LogHandle, LogPane, SettingsForm, StageCard, fmt_value
 
 # ── Windows Terminal colour schemes ───────────────────────────────────────────
 CAMPBELL = Theme(
@@ -329,6 +332,22 @@ class ReconApp(App):
         self.notify("Current settings saved as default.\n"
                     "They'll be pre-filled next time the app opens.", title="Save defaults")
 
+    def load_preset(self, path: Path) -> None:
+        """Apply a presets/*.json file to the form (only the keys it lists)."""
+        trial = S.Settings(self.settings)
+        try:
+            keys = trial.apply_preset(path)
+        except (OSError, ValueError, TypeError) as e:
+            self.notify(f"Could not load preset:\n{e}", title="Load preset",
+                        severity="error", timeout=8)
+            return
+        for k in keys:
+            self.form.set_value(k, trial[k])
+        summary = ", ".join(f"{S.BY_KEY[k].label} = {fmt_value(S.BY_KEY[k], trial[k])}"
+                            for k in keys)
+        self.notify(f"{summary}\n\nCtrl+S keeps these as the default.",
+                    title=f"Preset '{Path(path).stem}' loaded", timeout=10)
+
     def action_open_session(self) -> None:
         self._open_folder(self.paths.session_dir(), title="Open folder",
                            severity="warning", timeout=10)
@@ -347,6 +366,10 @@ class ReconApp(App):
         yield SystemCommand("Save current settings as default",
                             "Pre-fill these settings next time the app opens",
                             self.action_save_defaults)
+        for path in S.preset_files():
+            yield SystemCommand(f"Load preset: {path.stem}",
+                                S.preset_about(path) or f"Apply presets/{path.name}",
+                                partial(self.load_preset, path))
         yield SystemCommand("Show ICP details", "Open the last alignment's icp_report.json",
                             self.action_icp_details)
         yield SystemCommand("Run all stages", "Run stages 1-4 in order", self.action_run_all)

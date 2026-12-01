@@ -269,6 +269,40 @@ def recon_cmd(s: Mapping, input_ply: str, out_obj: str, clean_cloud: str,
     return cmd
 
 
+def texture_cmd(s: Mapping, paths, mesh: Path, pose: Path, out: Path,
+                units: str) -> list[str] | None:
+    """texture_mesh.py over every side that has a COLMAP model; side 2's cameras
+    go through Stage 3's B->A transform."""
+    s1, s2 = paths.active_sides()
+    cmd = [venv_python(), str(SCRIPT_DIR / "src" / "texture_mesh.py"),
+           "--mesh", str(mesh), "--pose", str(pose), "--out", str(out),
+           "--size", str(s["r_texture_size"]), "--faces", str(s["r_texture_faces"]),
+           "--unit-scale", "0.001" if units == "mm" else "1"]
+    if int(s.get("r_texture_web_faces", 0)) > 0:
+        cmd += ["--web-out", str(out.with_name("model_textured_simplified.glb")),
+                "--web-faces", str(s["r_texture_web_faces"]),
+                "--web-size", str(s["r_texture_web_size"])]
+    if os.environ.get("FIPMESH_COLMAP_BIN"):
+        cmd += ["--colmap", os.environ["FIPMESH_COLMAP_BIN"]]
+    sides = 0
+    for side in (s1, s2) if s1 else (None,):
+        if side is None and s2:
+            continue
+        ws = paths.colmap_dir(side)
+        if not (ws / "sparse").is_dir():
+            continue
+        img_root = paths.processed_dir() / side if side else paths.processed_dir()
+        spec = [str(ws), str(img_root)]
+        if side and side == s2:
+            tf = paths.merged_ply().with_name(paths.merged_ply().stem + "_transform.json")
+            if not tf.is_file():
+                continue
+            spec.append(str(tf))
+        cmd += ["--side", *spec]
+        sides += 1
+    return cmd if sides else None
+
+
 def unscale_cmd(workspace: Path) -> list[str]:
     return [venv_python(), "-m", "scale.apply", "unscale", str(workspace)]
 
@@ -814,5 +848,26 @@ class PipelineRunner:
             self._write_session_scale(units)
             self._stage_note = "Done · " + ("real units (m)" if units == "mm" else "unscaled")
 
+        if self.settings.get("r_photo_texture"):
+            on_progress(95, "Photo texture")
+            if not self._photo_texture(out_obj, units):
+                self.log("[stage 4] Warning: photo texture failed; model.gltf is unaffected")
+
         on_progress(100, "Reconstruction complete")
         return True
+
+    def _photo_texture(self, out_obj: Path, units: str) -> bool:
+        mesh = out_obj.with_suffix(".ply")
+        pose = out_obj.with_name(out_obj.stem + "_pose.json")
+        dest = self.paths.session_dir() / "model_textured.glb"
+        if not mesh.is_file() or not pose.is_file():
+            self.log(f"[stage 4] photo texture: missing {mesh.name} or {pose.name}")
+            return False
+        cmd = texture_cmd(self.settings, self.paths, mesh, pose, dest, units)
+        if cmd is None:
+            self.log("[stage 4] photo texture: no COLMAP workspace with a sparse model")
+            return False
+        self.log(f"[stage 4] Photo texture → {dest}")
+        if int(self.settings.get("r_texture_web_faces", 0)) > 0:
+            self.log(f"[stage 4] Website version → {dest.with_name('model_textured_simplified.glb')}")
+        return self._run_proc(cmd, cwd=SCRIPT_DIR) == 0

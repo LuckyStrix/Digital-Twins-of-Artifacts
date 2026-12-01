@@ -1,0 +1,10 @@
+{
+  "_about": "Detail: about 200 photos per side, 'sharp' COLMAP quality (full-size dense stereo) for the finest relief, photo texture on a denser mesh. ~12-13 h for a two-sided scan. Only worth it when the shape itself (not the ink) needs the detail. Stride 2 assumes ~200 photos per camera per side (use 3 for ~300).",
+  "quality_var": "sharp",
+  "img_stride_var": 2,
+  "r_photo_texture": true,
+  "r_texture_size": 8192,
+  "r_texture_faces": 600000,
+  "r_texture_web_faces": 150000,
+  "r_texture_web_size": 4096
+}

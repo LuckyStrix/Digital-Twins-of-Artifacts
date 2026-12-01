@@ -278,6 +278,10 @@ def texture_cmd(s: Mapping, paths, mesh: Path, pose: Path, out: Path,
            "--mesh", str(mesh), "--pose", str(pose), "--out", str(out),
            "--size", str(s["r_texture_size"]), "--faces", str(s["r_texture_faces"]),
            "--unit-scale", "0.001" if units == "mm" else "1"]
+    if int(s.get("r_texture_web_faces", 0)) > 0:
+        cmd += ["--web-out", str(out.with_name("model_textured_simplified.glb")),
+                "--web-faces", str(s["r_texture_web_faces"]),
+                "--web-size", str(s["r_texture_web_size"])]
     if os.environ.get("FIPMESH_COLMAP_BIN"):
         cmd += ["--colmap", os.environ["FIPMESH_COLMAP_BIN"]]
     sides = 0
@@ -864,4 +868,6 @@ class PipelineRunner:
             self.log("[stage 4] photo texture: no COLMAP workspace with a sparse model")
             return False
         self.log(f"[stage 4] Photo texture → {dest}")
+        if int(self.settings.get("r_texture_web_faces", 0)) > 0:
+            self.log(f"[stage 4] Website version → {dest.with_name('model_textured_simplified.glb')}")
         return self._run_proc(cmd, cwd=SCRIPT_DIR) == 0

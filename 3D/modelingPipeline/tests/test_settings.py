@@ -1,5 +1,9 @@
 import json
 
+import pytest
+
+from pipeline import settings as S
+
 from pipeline import DEFAULTS_PATH
 from pipeline.options import REMBG_MODELS
 from pipeline.settings import (
@@ -110,3 +114,25 @@ def test_hole_reduction_presets():
     # the OFF preset is the plain code defaults
     d = Settings.defaults()
     assert all(d[k] == v for k, v in hole_reduction_preset(False).items())
+
+
+def test_shipped_presets_are_valid_and_ordered():
+    files = S.preset_files()
+    assert [p.stem for p in files][:3] == ["low", "medium", "high"]
+    for p in files:
+        s = S.Settings.defaults()
+        keys = s.apply_preset(p)
+        assert {"quality_var", "img_stride_var", "r_photo_texture"} <= set(keys)
+        assert s["r_photo_texture"] is True
+        assert S.preset_about(p)
+    q = {p.stem: json.loads(p.read_text())["quality_var"] for p in files}
+    assert q["low"] == "low" and q["medium"] == "medium" and q["high"] == "sharp"
+
+
+def test_apply_preset_rejects_unknown_keys(tmp_path):
+    p = tmp_path / "x.json"
+    p.write_text(json.dumps({"quality_var": "low", "bogus": 1}))
+    s = S.Settings.defaults()
+    with pytest.raises(ValueError):
+        s.apply_preset(p)
+    assert s["quality_var"] == S.BY_KEY["quality_var"].default

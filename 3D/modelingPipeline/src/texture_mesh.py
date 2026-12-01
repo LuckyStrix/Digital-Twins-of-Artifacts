@@ -19,6 +19,11 @@ Steps:
      fill, and bleed colour into the gutters,
   5. write a GLB with the texture embedded.
 
+With --web-out it repeats 1-5 on a smaller copy of the mesh and a smaller
+texture, for a GLB under the website's 25 MiB per-file limit. Baking that
+from the photos again (rather than shrinking the big texture) keeps it as
+sharp as its own resolution allows.
+
 Cameras come from each side's scaled COLMAP model. Side 2's cameras are moved
 by Stage 3's B->A transform, and both sides by Stage 4's pose transform
 (``<mesh>_pose.json``), so they line up with the mesh Stage 4 wrote.
@@ -108,9 +113,13 @@ def load_side_views(colmap_bin: str, workspace: Path, image_root: Path,
 
 # ── mesh + UVs ────────────────────────────────────────────────────────────────
 
-def prepare_mesh(path: Path, target_faces: int) -> o3d.geometry.TriangleMesh:
-    mesh = o3d.io.read_triangle_mesh(str(path))
-    log(f"loaded {path.name}: {len(mesh.triangles):,} faces")
+def prepare_mesh(path_or_mesh, target_faces: int) -> o3d.geometry.TriangleMesh:
+    """Load (or copy) a mesh, decimate it to `target_faces` and clean it up for UVAtlas."""
+    if isinstance(path_or_mesh, o3d.geometry.TriangleMesh):
+        mesh = o3d.geometry.TriangleMesh(path_or_mesh)
+    else:
+        mesh = o3d.io.read_triangle_mesh(str(path_or_mesh))
+        log(f"loaded {Path(path_or_mesh).name}: {len(mesh.triangles):,} faces")
     if target_faces and len(mesh.triangles) > target_faces:
         mesh = mesh.simplify_quadric_decimation(int(target_faces))
         log(f"decimated to {len(mesh.triangles):,} faces")
@@ -542,8 +551,29 @@ def parse_args(argv=None) -> argparse.Namespace:
                     help="switch a face to its neighbours' view if that scores at least this fraction of its best")
     ap.add_argument("--uv-partitions", type=int, default=16, help="UVAtlas parallel partitions")
     ap.add_argument("--jpeg-quality", type=int, default=92)
+    ap.add_argument("--web-out", type=Path, default=None,
+                    help="also write a small textured GLB for the website, re-baked from the photos")
+    ap.add_argument("--web-faces", type=int, default=100000, help="faces in the website GLB")
+    ap.add_argument("--web-size", type=int, default=4096, help="texture width/height of the website GLB")
+    ap.add_argument("--web-jpeg-quality", type=int, default=85)
     ap.add_argument("--colmap", default="colmap")
     return ap.parse_args(argv)
+
+
+WEB_FILE_LIMIT = 25 * 2**20      # Cloudflare's per-file limit for the website
+
+
+def bake_variant(mesh, views: list[View], a, out: Path, size: int, jpeg_quality: int) -> int:
+    """Unwrap, choose photos, bake and write one textured GLB. Returns its size in bytes."""
+    uv = unwrap(mesh, size, a.uv_partitions)
+    face_id, bary = rasterize(uv, size)
+    label, score = select_views(mesh, views, a.min_cos, a.smooth_iters, a.keep_ratio)
+    tex, done = bake(mesh, views, label, score, face_id, bary)
+    del score
+    fill_from_vertex_colors(mesh, face_id, bary, tex, done)
+    tex = bleed(tex, done)
+    write_textured_glb(out, mesh, uv, tex, a.unit_scale, jpeg_quality)
+    return out.stat().st_size
 
 
 def main(argv=None) -> int:
@@ -560,13 +590,14 @@ def main(argv=None) -> int:
         log("no views found; nothing to texture")
         return 2
     mesh = prepare_mesh(a.mesh, a.faces)
-    uv = unwrap(mesh, a.size, a.uv_partitions)
-    face_id, bary = rasterize(uv, a.size)
-    label, score = select_views(mesh, views, a.min_cos, a.smooth_iters, a.keep_ratio)
-    tex, done = bake(mesh, views, label, score, face_id, bary)
-    fill_from_vertex_colors(mesh, face_id, bary, tex, done)
-    tex = bleed(tex, done)
-    write_textured_glb(a.out, mesh, uv, tex, a.unit_scale, a.jpeg_quality)
+    bake_variant(mesh, views, a, a.out, a.size, a.jpeg_quality)
+    if a.web_out:
+        log(f"website version: {a.web_faces:,} faces, {a.web_size} px")
+        web = prepare_mesh(mesh, a.web_faces)        # decimation carries the vertex colours along
+        nbytes = bake_variant(web, views, a, a.web_out, a.web_size, a.web_jpeg_quality)
+        if nbytes > WEB_FILE_LIMIT:
+            log(f"warning: {a.web_out.name} is {nbytes / 2**20:.1f} MiB, over the website's "
+                f"{WEB_FILE_LIMIT / 2**20:.0f} MiB per-file limit; lower --web-size or --web-faces")
     log("done")
     return 0
 

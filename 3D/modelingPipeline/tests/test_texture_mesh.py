@@ -205,3 +205,38 @@ def test_photo_texture_is_on_by_default():
     from pipeline.settings import BY_KEY, PERSISTED_KEYS
     assert BY_KEY["r_photo_texture"].default is True
     assert {"r_photo_texture", "r_texture_size", "r_texture_faces"} <= set(PERSISTED_KEYS)
+
+
+def test_web_version_is_smaller_and_textured(tm, tmp_path):
+    photo = tmp_path / "p.png"
+    _photo(photo)
+    mesh_path = tmp_path / "m.ply"
+    o3d.io.write_triangle_mesh(str(mesh_path), _plane(n=30))
+    a = tm.parse_args(["--mesh", str(mesh_path), "--side", "ws", "imgs", "--out", str(tmp_path / "big.glb"),
+                       "--faces", "0", "--size", "512", "--web-out", str(tmp_path / "web.glb"),
+                       "--web-faces", "400", "--web-size", "256", "--uv-partitions", "1"])
+    views = [_view(tm, photo)]
+    big = tm.prepare_mesh(mesh_path, a.faces)
+    tm.bake_variant(big, views, a, a.out, a.size, a.jpeg_quality)
+    web = tm.prepare_mesh(big, a.web_faces)
+    assert len(web.triangles) <= 400 < len(big.triangles)
+    n = tm.bake_variant(web, views, a, a.web_out, a.web_size, a.web_jpeg_quality)
+    assert 0 < n < (tmp_path / "big.glb").stat().st_size
+    loaded = o3d.io.read_triangle_mesh(str(a.web_out))
+    assert loaded.has_triangle_uvs() and len(loaded.triangles) == len(web.triangles)
+
+
+def test_texture_cmd_web_version(tmp_path):
+    from pipeline.paths import SessionPaths
+    from pipeline.runner import texture_cmd
+    from pipeline.settings import REGISTRY
+    s = {k.key: k.default for k in REGISTRY}
+    s.update(output_var=str(tmp_path), side1_var="side1", side2_var="")
+    paths = SessionPaths(s)
+    (paths.colmap_dir("side1") / "sparse" / "0").mkdir(parents=True)
+    out = tmp_path / "model_textured.glb"
+    cmd = texture_cmd(s, paths, tmp_path / "m.ply", tmp_path / "p.json", out, "mm")
+    assert cmd[cmd.index("--web-out") + 1] == str(tmp_path / "model_textured_simplified.glb")
+    assert cmd[cmd.index("--web-faces") + 1] == "100000"
+    s["r_texture_web_faces"] = 0
+    assert "--web-out" not in texture_cmd(s, paths, tmp_path / "m.ply", tmp_path / "p.json", out, "mm")

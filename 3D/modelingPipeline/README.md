@@ -149,9 +149,31 @@ Mirrors the `app.py` module docstring:
    `colmap mapper` (`scale/`; see [Absolute scale](#absolute-scale-reference-ring))
 3. **FPFH alignment** — `alignment/run.py` → `output/aligned_cloud/merged_fpfh.ply`
 4. **Mesh reconstruction** — `src/reconstruct_mesh.py` → `output/recon/` and
-   `output/model.gltf` (plus `output/model_simplified.glb`, the photo-textured
-   `output/model_textured.glb` when Photo texture is on, and, if the Inputs
-   tab's Artifact info Name is set, `output/info.txt`)
+   `output/model.gltf` (plus `output/model_simplified.glb`; when Photo texture
+   is on, the photo-textured `output/model_textured.glb` and its website-size
+   `output/model_textured_simplified.glb`; and, if the Inputs tab's Artifact
+   info Name is set, `output/info.txt`)
+
+### Presets
+
+`presets/low.json`, `medium.json` and `high.json` set only the speed/quality
+trade-off (COLMAP Quality, Image stride and the Photo texture settings) and
+leave everything else as it is. Load one from the command palette
+(**Ctrl+P → "Load preset: low"**), then **Ctrl+S** if it should stay the
+default. Each file's `_about` says what it is for.
+
+| Preset | Quality | Stride* | Photos per side* | Two-sided scan (RTX 5060 Ti) |
+|---|---|---|---|---|
+| low | `low` | 4 | ~100 | ~1.5-2 h (Stage 2 ~45-50 min) |
+| medium | `medium` | 2 | ~200 | ~5 h (Stage 2 ~3-3.5 h) |
+| high | `sharp` | 2 | ~200 | ~12-13 h |
+
+\* Strides assume about 200 photos per camera per side; for a ~300-photo
+capture use 6 / 3 / 3. With the photo texture, `low` keeps ink and surface
+marks about as sharp as `sharp` did; what the slower presets add is geometry
+(fine relief, deep recesses). On the test scans `low`'s mesh was within
+0.25 mm of `medium`'s over 90-99% of the surface. Thin objects (a single palm
+leaf) can fail at any preset: their two sides' clouds overlap.
 
 ### Run records
 
@@ -425,6 +447,11 @@ Mirrors `src/reconstruct_mesh.py`'s CLI options (`python3 src/reconstruct_mesh.p
   `sharp` on a test manuscript, in about a quarter of medium's Stage 2 time.
   Faces no photo sees (a flat back cap, deep recesses) keep their vertex
   colour. A failure here only logs a warning. Adds 3-7 minutes.
+  **Website version faces** / **Website texture size** (defaults 100,000 and
+  4096 px; faces 0 = off) — the same bake again on a smaller mesh, written as
+  `model_textured_simplified.glb` (about 5-8 MB) for the website: copy it into
+  `website/artifacts/<id>/` with `info.txt` **instead of** `model_simplified.glb`
+  (a folder with two `.glb` files is read as a two-sided pair).
 - **Pose normalization** (checkbox, default off) — recenters the mesh at the
   origin and rotates it (via PCA on the vertices) so its widest cross-section
   lies in the XY plane and its thinnest axis (tablet thickness) lies along Z —

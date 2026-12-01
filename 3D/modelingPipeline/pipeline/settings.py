@@ -292,6 +292,16 @@ REGISTRY: list[Setting] = [
     _S("r_texture_faces", INT, 300000, _RC, "Photo texture", "Textured mesh faces",
        min=0, max=5000000, step=50000,
        help="Decimate the textured mesh to this many faces (0 = keep every face)."),
+    _S("r_texture_web_faces", INT, 100000, _RC, "Photo texture", "Website version faces",
+       min=0, max=1000000, step=10000,
+       help=("Also writes model_textured_simplified.glb for the website: the mesh "
+             "decimated to this many faces, with its own texture baked from the photos "
+             "(Website texture size). Copy it into website/artifacts/<id>/ instead of "
+             "model_simplified.glb. 0 = don't write it.")),
+    _S("r_texture_web_size", INT, 4096, _RC, "Photo texture", "Website texture size (px)",
+       min=1024, max=8192, step=1024,
+       help=("Texture width/height of the website version. 4096 with 100,000 faces is "
+             "about 5-8 MB; every website file must stay under 25 MiB.")),
 
     # ── Alignment ─────────────────────────────────────────────────────────────
     _S("align_method_var", CHOICE, "all", _AL, "FPFH alignment settings", "Method",
@@ -424,6 +434,7 @@ PERSISTED_KEYS = [
     "r_comp_min_ratio", "r_comp_min_tris", "r_comp_max_count",
     "r_smooth_iters", "r_decimate_tris", "r_simplified_target_verts",
     "r_normalize_pose", "r_photo_texture", "r_texture_size", "r_texture_faces",
+    "r_texture_web_faces", "r_texture_web_size",
     "align_method_var", "align_voxel_var", "align_samples_var",
     "align_refine_var", "align_thresholds_var", "align_iters_var",
     "align_points_var", "align_tol_var", "align_band_var", "align_robust_var",
@@ -443,6 +454,23 @@ assert set(PERSISTED_KEYS) == {s.key for s in REGISTRY if s.persisted}
 # stay more conservative.
 HOLE_REDUCTION_OFF = {"r_density_trim": 0.02, "r_poisson_crop_scale": 1.05, "r_normal_max_nn": 96}
 HOLE_REDUCTION_ON = {"r_density_trim": 0.003, "r_poisson_crop_scale": 1.08, "r_normal_max_nn": 80}
+
+
+PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
+
+
+def preset_files(folder: Path = PRESETS_DIR) -> list[Path]:
+    """The preset JSON files shipped in presets/, in speed order where known."""
+    order = {"low": 0, "medium": 1, "high": 2}
+    files = sorted(Path(folder).glob("*.json")) if Path(folder).is_dir() else []
+    return sorted(files, key=lambda p: (order.get(p.stem, 9), p.stem))
+
+
+def preset_about(path: Path) -> str:
+    try:
+        return str(json.loads(Path(path).read_text()).get("_about", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 def hole_reduction_preset(on: bool) -> dict[str, Any]:
@@ -525,6 +553,24 @@ class Settings(dict):
                 self[key] = coerce(setting, value)
             except (ValueError, TypeError):
                 pass
+
+    def apply_preset(self, path: Path) -> list[str]:
+        """Apply a preset file (a partial settings JSON). Returns the keys it set.
+        Raises ValueError for a key that isn't a setting or a value that doesn't fit;
+        keys starting with "_" (like "_about") are notes and are skipped."""
+        data = json.loads(Path(path).read_text())
+        if not isinstance(data, dict):
+            raise ValueError(f"{Path(path).name}: not a JSON object")
+        values = {}
+        for key, value in data.items():
+            if key.startswith("_"):
+                continue
+            setting = BY_KEY.get(key)
+            if setting is None or not setting.persisted:
+                raise ValueError(f"{Path(path).name}: unknown setting {key!r}")
+            values[key] = coerce(setting, value)
+        self.update(values)
+        return list(values)
 
     def persisted(self) -> dict[str, Any]:
         return {k: self[k] for k in PERSISTED_KEYS}

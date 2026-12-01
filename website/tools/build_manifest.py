@@ -45,6 +45,14 @@ The .txt file is written like this (field order doesn't matter):
 Everything after "Description:" up to end of file is captured as the
 description. A blank line starts a new paragraph.
 
+"Order" is optional: a number. Artifacts with one come first in their type
+group, lowest first; the rest follow alphabetically by name. Put it above
+"Description:", which runs to the end of the file.
+
+The order of the type groups themselves comes from artifacts/order.json,
+e.g. {"types": ["tablet", "papyrus", "specimen"]}; types it doesn't list
+follow alphabetically.
+
 "Link" and "Link Label" are both optional. If "Link" is present, the
 viewer shows it as a clickable button in the info panel, labeled with
 "Link Label" (or a generic default if omitted).
@@ -90,7 +98,8 @@ from pathlib import Path
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent.parent / "artifacts"
 MANIFEST_PATH = ARTIFACTS_DIR / "manifest.json"
-FIELD_RE = re.compile(r"^\s*(name|type|description|link\s*label|link)\s*:\s*(.*)$", re.IGNORECASE)
+FIELD_RE = re.compile(r"^\s*(name|type|order|description|link\s*label|link)\s*:\s*(.*)$", re.IGNORECASE)
+ORDER_PATH = ARTIFACTS_DIR / "order.json"
 MODEL_PATTERNS = ["*.glb", "*.gltf", "*.obj"]
 
 BACKGROUNDS_DIR = Path(__file__).resolve().parent.parent / "backgrounds"
@@ -126,7 +135,7 @@ def is_two_sided(models):
 
 
 def parse_info_txt(text):
-    fields = {"name": [], "type": [], "description": [], "link": [], "linklabel": []}
+    fields = {"name": [], "type": [], "order": [], "description": [], "link": [], "linklabel": []}
     current = None
     for raw_line in text.splitlines():
         match = FIELD_RE.match(raw_line)
@@ -154,10 +163,27 @@ def parse_info_txt(text):
     return {
         "name": join("name"),
         "type": join("type"),
+        "order": join("order"),
         "description": join("description"),
         "link": join("link"),
         "linklabel": join("linklabel"),
     }
+
+
+def read_type_order():
+    """Type names in the order the homepage shows its groups (artifacts/order.json)."""
+    if not ORDER_PATH.exists():
+        return []
+    try:
+        data = json.loads(ORDER_PATH.read_text(encoding="utf-8"))
+        types = data["types"]
+        if not all(isinstance(t, str) for t in types):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        print(f"warn: {ORDER_PATH.name} should be {{\"types\": [\"tablet\", ...]}}; ignoring it",
+              file=sys.stderr)
+        return []
+    return [t.strip().lower() for t in types if t.strip()]
 
 
 def build():
@@ -198,6 +224,15 @@ def build():
             "type": info["type"],
             "description": info["description"],
         }
+        if info["order"]:
+            try:
+                entry["order"] = float(info["order"])
+            except ValueError:
+                print(f"warn '{folder.name}': Order '{info['order']}' isn't a number, ignoring it",
+                      file=sys.stderr)
+            else:
+                if entry["order"].is_integer():
+                    entry["order"] = int(entry["order"])
 
         if models:
             model_file = models[0]
@@ -228,8 +263,13 @@ def build():
 
         artifacts.append(entry)
 
-    artifacts.sort(key=lambda a: a["name"].lower())
-    MANIFEST_PATH.write_text(json.dumps({"artifacts": artifacts}, indent=2) + "\n", encoding="utf-8")
+    # Artifacts with an Order come first (lowest first), then the rest; ties by name.
+    artifacts.sort(key=lambda a: ("order" not in a, a.get("order", 0), a["name"].lower()))
+    manifest = {"artifacts": artifacts}
+    type_order = read_type_order()
+    if type_order:
+        manifest["typeOrder"] = type_order
+    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(artifacts)} artifact(s) to {MANIFEST_PATH}")
     return 0
 

@@ -2,3 +2,4 @@ tools
 *.md
 __pycache__
 .assetsignore
+artifacts/order.json

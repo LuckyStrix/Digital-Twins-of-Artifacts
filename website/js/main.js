@@ -90,11 +90,11 @@ async function loadArtifacts() {
   const mishaArtifacts = allArtifacts.filter((a) => a.msi);
   const ownArtifacts = allArtifacts.filter((a) => !a.msi);
 
-  renderOwnArtifacts(ownArtifacts, container, status);
+  renderOwnArtifacts(ownArtifacts, container, status, data.typeOrder || []);
   renderMishaArtifacts(mishaArtifacts, mishaContainer, mishaStatus, mishaSection);
 }
 
-function renderOwnArtifacts(artifacts, container, status) {
+function renderOwnArtifacts(artifacts, container, status, typeOrder) {
   if (artifacts.length === 0) {
     status.textContent = "No artifacts yet — add a folder to artifacts/ and rerun tools/build_manifest.py.";
     return;
@@ -108,7 +108,13 @@ function renderOwnArtifacts(artifacts, container, status) {
     groups.get(type).push(artifact);
   }
 
-  const sortedTypes = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  // Types listed in artifacts/order.json first, in that order; the rest
+  // alphabetically. Within a group, the manifest's order (Order: field, then name).
+  const rank = (type) => {
+    const i = typeOrder.indexOf(type.toLowerCase());
+    return i === -1 ? typeOrder.length : i;
+  };
+  const sortedTypes = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
   for (const type of sortedTypes) {
     const section = document.createElement("div");

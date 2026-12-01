@@ -16,6 +16,7 @@ you, by hand) should create one folder per artifact containing exactly:
 ```
 Name: Cuneiform Tablet 12
 Type: tablet
+Order: 1
 Description: A clay tablet bearing an
 administrative record from the
 Third Dynasty of Ur.
@@ -44,6 +45,13 @@ Notes on the `.txt` format:
   `specimen` is for natural objects (minerals, fossils, shells); like any
   type without its own icon it gets the generic one, and every type but
   `papyrus` gets the relief lighting.
+- `Order` is optional: a number, e.g. `Order: 1`. Artifacts with one
+  come first in their type group, lowest first; the rest follow
+  alphabetically by name. Put it above `Description:` (which runs to the
+  end of the file).
+- The order of the type groups on the homepage comes from
+  `artifacts/order.json` (`{"types": ["tablet", "papyrus", "specimen"]}`);
+  types it doesn't list follow alphabetically.
 - Folder names become the artifact's URL id, so keep them simple
   (letters, numbers, hyphens).
 

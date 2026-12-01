@@ -39,8 +39,11 @@ Notes on the `.txt` format:
 - `Description:` captures everything after it through the end of the
   file. A blank line starts a new paragraph; single line breaks within
   a paragraph are treated as soft wraps and collapsed into one line.
-- `Type` is freeform (e.g. `tablet`, `scroll`, `papyrus`, `other`) —
-  the homepage groups artifacts by whatever value you put here.
+- `Type` is freeform (e.g. `tablet`, `scroll`, `papyrus`, `specimen`,
+  `other`) — the homepage groups artifacts by whatever value you put here.
+  `specimen` is for natural objects (minerals, fossils, shells); like any
+  type without its own icon it gets the generic one, and every type but
+  `papyrus` gets the relief lighting.
 - Folder names become the artifact's URL id, so keep them simple
   (letters, numbers, hyphens).
 

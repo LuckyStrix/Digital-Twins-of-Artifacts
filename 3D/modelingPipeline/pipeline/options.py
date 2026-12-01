@@ -16,7 +16,7 @@ VIEW_LABELS = [
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tiff", ".tif", ".bmp", ".webp"}
 
-ARTIFACT_TYPES = ["tablet", "papyrus"]
+ARTIFACT_TYPES = ["tablet", "papyrus", "specimen"]
 
 BACKGROUNDS = ["white", "black", "transparent"]
 

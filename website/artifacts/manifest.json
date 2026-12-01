@@ -1,6 +1,13 @@
 {
   "artifacts": [
     {
+      "id": "amethyst",
+      "name": "Amethyst Cluster",
+      "type": "specimen",
+      "description": "Amethyst crystals on their green host rock, about 150 x 93 x 40 mm. Scanned from both sides and merged into one model, with a texture taken from the full-resolution photographs.",
+      "model": "amethyst/model_textured_simplified.glb"
+    },
+    {
       "id": "ege-30",
       "name": "Ege 30",
       "type": "manuscript",

@@ -172,8 +172,11 @@ default. Each file's `_about` says what it is for.
 capture use 6 / 3 / 3. With the photo texture, `low` keeps ink and surface
 marks about as sharp as `sharp` did; what the slower presets add is geometry
 (fine relief, deep recesses). On the test scans `low`'s mesh was within
-0.25 mm of `medium`'s over 90-99% of the surface. Thin objects (a single palm
-leaf) can fail at any preset: their two sides' clouds overlap.
+0.25 mm of `medium`'s over 90-99% of the surface. `low` suits flat or gently
+curved objects (tablets, books); for spiky or deeply recessed ones (crystal
+clusters) use `medium`: on the amethyst `low` rounded the crystal points and
+left flat patches where the two sides meet. Thin objects (a single palm leaf)
+can fail at any preset: their two sides' clouds overlap.
 
 ### Run records
 

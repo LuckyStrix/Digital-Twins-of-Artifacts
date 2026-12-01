@@ -313,6 +313,11 @@ REGISTRY: list[Setting] = [
              "about 5-8 MB; every website file must stay under 25 MiB.")),
 
     # ── Alignment ─────────────────────────────────────────────────────────────
+    _S("align_qc_var", BOOL, True, _AL, "FPFH alignment settings",
+       "Re-align automatically if the mesh looks misaligned",
+       help=("After Stage 4, if most of a two-sided mesh is hole-fill patches (the sign of "
+             "the two sides merged in a wrong pose), re-run the alignment once with that "
+             "pose excluded, re-mesh, and keep whichever attempt is better.")),
     _S("align_method_var", CHOICE, "all", _AL, "FPFH alignment settings", "Method",
        choices=tuple(ALIGN_METHODS)),
     _S("align_voxel_var", STR, "0", _AL, "FPFH alignment settings", "Voxel (0=auto)",
@@ -444,7 +449,7 @@ PERSISTED_KEYS = [
     "r_smooth_iters", "r_decimate_tris", "r_simplified_target_verts",
     "r_normalize_pose", "r_photo_texture", "r_texture_size", "r_texture_faces",
     "r_texture_web_faces", "r_texture_web_size",
-    "align_method_var", "align_voxel_var", "align_samples_var",
+    "align_qc_var", "align_method_var", "align_voxel_var", "align_samples_var",
     "align_refine_var", "align_thresholds_var", "align_iters_var",
     "align_points_var", "align_tol_var", "align_band_var", "align_robust_var",
     "align_seam_var", "align_seam_mode_var", "align_seam_tau_var",

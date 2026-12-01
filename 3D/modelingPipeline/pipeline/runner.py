@@ -305,6 +305,11 @@ def texture_cmd(s: Mapping, paths, mesh: Path, pose: Path, out: Path,
     return cmd if sides else None
 
 
+# Mesh share in hole-fill patches above which Stage 4 suspects a misaligned
+# two-sided merge (good scans measured 0.4-19%; misaligned ones 59-72%).
+ALIGN_QC_MAX_FILLED_PCT = 35.0
+
+
 def unscale_cmd(workspace: Path) -> list[str]:
     return [venv_python(), "-m", "scale.apply", "unscale", str(workspace)]
 
@@ -746,7 +751,7 @@ class PipelineRunner:
         return rc == 0
 
     # ── Stage 3 — FPFH Alignment ──────────────────────────────────────────────
-    def _run_stage_3_alignment(self, on_progress) -> bool:
+    def _run_stage_3_alignment(self, on_progress, exclude: Path | None = None) -> bool:
         s1, s2 = self.paths.active_sides()
 
         ply_a = str(self.settings["align_a_var"]).strip()
@@ -768,6 +773,8 @@ class PipelineRunner:
         merged_out = self.paths.merged_ply()
         merged_out.parent.mkdir(parents=True, exist_ok=True)
         cmd = align_cmd(self.settings, ply_a, ply_b, merged_out, self.paths.icp_report_path())
+        if exclude is not None:
+            cmd += ["--exclude-transform", str(exclude)]
 
         self.log(f"[stage 3] Aligning {Path(ply_a).name} + {Path(ply_b).name}")
         rc = self._run_proc(cmd, cwd=ALIGN_DIR,
@@ -807,6 +814,10 @@ class PipelineRunner:
                             on_line=self._parsed(ReconParser(), on_progress))
         if rc != 0:
             return False
+        if (not single_side and not str(self.settings["align_a_var"]).strip()
+                and self.settings.get("align_qc_var", True)):
+            if not self._check_alignment(on_progress, out_obj, cmd):
+                return False
 
         session = self.paths.session_dir()
 
@@ -856,6 +867,67 @@ class PipelineRunner:
                 self.log("[stage 4] Warning: photo texture failed; model.gltf is unaffected")
 
         on_progress(100, "Reconstruction complete")
+        return True
+
+    def _filled_patch_pct(self, out_obj: Path) -> float | None:
+        qc = out_obj.with_name(out_obj.stem + "_qc.json")
+        try:
+            return float(json.loads(qc.read_text())["filled_patch_pct"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _check_alignment(self, on_progress, out_obj: Path, recon: list) -> bool:
+        """Two sides merged in a wrong pose leave a mesh that's mostly hole-fill
+        patches. If this one is, re-run Stage 3 once with that pose excluded,
+        re-mesh, and keep whichever attempt looks better. False only if a step
+        fails outright."""
+        pct = self._filled_patch_pct(out_obj)
+        if pct is None or pct <= ALIGN_QC_MAX_FILLED_PCT:
+            return True
+        merged = self.paths.merged_ply()
+        tf = merged.with_name(merged.stem + "_transform.json")
+        recon_dir = self.paths.recon_dir()
+        self.log(f"[stage 4] Warning: {pct:.0f}% of the mesh is hole-fill patches (good scans: "
+                 f"under 20%): the two sides look merged in a wrong pose. Re-aligning without it…")
+        if not tf.exists():
+            self.log("[stage 4] Warning: no Stage 3 transform to exclude; keeping this mesh")
+            return True
+        first = {p: p.with_name(p.stem + "_attempt1" + p.suffix) for p in (merged, tf)}
+        first[recon_dir] = recon_dir.with_name(recon_dir.name + "_attempt1")
+        for src, dst in first.items():
+            if dst.exists():
+                shutil.rmtree(dst) if dst.is_dir() else dst.unlink()
+            shutil.move(str(src), str(dst))
+
+        def restore() -> None:
+            for src, dst in first.items():
+                if src.exists():
+                    shutil.rmtree(src) if src.is_dir() else src.unlink()
+                shutil.move(str(dst), str(src))
+
+        if not self._run_stage_3_alignment(on_progress, exclude=first[tf]):
+            self.log("[stage 4] Warning: re-alignment failed; keeping the first attempt")
+            restore()
+            return True
+        recon_dir.mkdir(parents=True, exist_ok=True)
+        self.log("[stage 4] Reconstructing mesh from the new alignment…")
+        if self._run_proc(recon, cwd=SCRIPT_DIR,
+                          on_line=self._parsed(ReconParser(), on_progress)) != 0:
+            self.log("[stage 4] Warning: re-meshing failed; keeping the first attempt")
+            restore()
+            return True
+        pct2 = self._filled_patch_pct(out_obj)
+        if pct2 is not None and pct2 < pct:
+            self.log(f"[stage 4] Re-alignment fixed it: {pct2:.0f}% hole-fill patches "
+                     f"(was {pct:.0f}%). First attempt kept as *_attempt1 for reference.")
+            shutil.rmtree(first[recon_dir], ignore_errors=True)
+            if pct2 > ALIGN_QC_MAX_FILLED_PCT:
+                self.log("[stage 4] Warning: still more hole-fill than a good scan; check the model")
+            return True
+        self.log(f"[stage 4] Warning: the re-alignment wasn't better ({pct2 if pct2 is not None else float('nan'):.0f}% vs "
+                 f"{pct:.0f}%); keeping the first attempt. Check the model: the sides may be "
+                 "misaligned, or the object may be too thin for two-sided merging.")
+        restore()
         return True
 
     def _photo_texture(self, out_obj: Path, units: str) -> bool:

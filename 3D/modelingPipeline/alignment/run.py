@@ -10,6 +10,82 @@ import os
 import align
 
 
+SILHOUETTE_TOLERANCE = 0.02    # fraction of points; right poses measured 0-0.015, vetoed wrong ones 0.049+
+
+
+def _centred(world, A, B):
+    """A *_transform.json (world = to_a @ T @ from_b, see the end of main) back
+    to T in the centred frames align.* works in."""
+    import numpy as np
+    to_a, from_b = np.eye(4), np.eye(4)
+    to_a[:3, 3] = A.centroid
+    from_b[:3, 3] = -B.centroid
+    return np.linalg.inv(to_a) @ np.asarray(world, dtype=float) @ np.linalg.inv(from_b)
+
+
+def _pose_gap(B, T1, T2):
+    """Median distance (model units) side B's points end up apart under T1 vs T2."""
+    import numpy as np
+    P = np.asarray(B.pcd.points)
+    return float(np.median(np.linalg.norm((P @ T1[:3, :3].T + T1[:3, 3]) - (P @ T2[:3, :3].T + T2[:3, 3]), axis=1)))
+
+
+def choose(results, A, B, voxel=None, excluded=None, log=print):
+    """Pick one pose from every candidate all methods refined.
+
+    1. Silhouette veto: each side's photos saw the whole object against the
+       black fill, so at the right pose every point of the other side,
+       moved into this side's frame, projects inside the outline. Candidates
+       that stick out more than SILHOUETTE_TOLERANCE beyond the best one are
+       dropped. (On near-symmetric pieces geometry scores can't tell a wrong
+       flip apart; this can. A box flipped the wrong way still fits its
+       outlines, which is why it's a veto and not the whole rule.)
+    2. Closedness gates out the open 'collapse' poses.
+    3. Among what's left, the finest-scale overlap (detail_fit) decides, as
+       each method's own chooser does.
+    Colour agreement is logged for reference. With `excluded`, poses within 1%
+    of the object's size of it are skipped (Stage 4's automatic retry).
+    Checked against 18 replays of finished scans with known-good transforms
+    (Statua, the case and the amethyst at several settings): 18/18."""
+    import math
+    import align
+    voxel = voxel or min(A.extent, B.extent) * 0.01
+    pool = [(r.method, c) for r in results.values() for c in r.refined]
+    if excluded is not None:
+        keep = [(m, c) for m, c in pool if _pose_gap(B, c.T, excluded) > 0.01 * B.extent]
+        log(f"[choose] excluding the given pose: {len(pool) - len(keep)} of {len(pool)} candidates dropped")
+        pool = keep or pool
+    views_a = align.load_side_views(A.path) if not A.is_mesh else None
+    views_b = align.load_side_views(B.path) if not B.is_mesh else None
+    sil = {}
+    for _, c in pool:
+        c.colour_err, c.colour_pairs = align.colour_error(A, B, c.T, voxel)
+        sil[id(c)] = align.silhouette_error(A, B, c.T, views_a, views_b)
+    finite = [v for v in sil.values() if math.isfinite(v)]
+    survivors = pool
+    if finite:
+        line = min(finite) + SILHOUETTE_TOLERANCE
+        survivors = [(m, c) for m, c in pool if not math.isfinite(sil[id(c)]) or sil[id(c)] <= line] or pool
+        log(f"[choose] silhouette veto: {len(pool) - len(survivors)} of {len(pool)} candidates stick out "
+            f"of the photos' outlines")
+    else:
+        log("[choose] silhouette check skipped (no dense workspace next to the clouds)")
+    cmax = max(c.closed for _, c in survivors)
+    gate = max(0.6, cmax - 0.2)
+    closed = [(m, c) for m, c in survivors if c.closed >= gate] or survivors
+    ranked = sorted(closed, key=lambda mc: (round(mc[1].detail, 3), -mc[1].detail_rmse), reverse=True)
+    log("[choose]   candidate              outside  closed  detail  colour_err (pairs)")
+    for m, c in sorted(pool, key=lambda mc: -mc[1].detail):
+        mark = "*" if c is ranked[0][1] else ("x" if all(c is not s for _, s in survivors) else " ")
+        log(f"[choose] {mark} {c.name:22s} {sil[id(c)]:7.3f}  {c.closed:6.3f}  {c.detail:6.3f}  "
+            f"{c.colour_err:6.3f} ({c.colour_pairs})")
+    if len(ranked) > 1 and ranked[0][1].detail - ranked[1][1].detail < 0.02:
+        log(f"[choose] close call: {ranked[0][1].name} vs {ranked[1][1].name} "
+            f"(detail {ranked[0][1].detail:.3f} vs {ranked[1][1].detail:.3f})")
+    m, c = ranked[0]
+    return align.AlignResult(m, c.T, c.fit, c.rmse, closed=c.closed, detail=c.detail)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("A", help="fixed / target PLY")
@@ -60,6 +136,10 @@ def main():
     ap.add_argument("--init-transform", default=None,
                     help="JSON 4x4 B->A transform in the sides' own frames (as *_transform.json "
                          "writes): skip the method search and start from it (refine/seam still apply)")
+    ap.add_argument("--exclude-transform", default=None,
+                    help="JSON 4x4 B->A transform (a *_transform.json) to rule out: candidates "
+                         "within about 1%% of the object's size of it are skipped (Stage 4's "
+                         "automatic re-alignment uses this)")
     ap.add_argument("--view", action="store_true", help="open an Open3D window")
     args = ap.parse_args()
 
@@ -70,11 +150,7 @@ def main():
     if args.init_transform:
         # *_transform.json is world = to_a @ T @ from_b (see the end of main);
         # undo the centering to get T in the centred frames align.* works in.
-        world = np.asarray(json.load(open(args.init_transform)), dtype=float)
-        to_a, from_b = np.eye(4), np.eye(4)
-        to_a[:3, 3] = A.centroid
-        from_b[:3, 3] = -B.centroid
-        T0 = np.linalg.inv(to_a) @ world @ np.linalg.inv(from_b)
+        T0 = _centred(json.load(open(args.init_transform)), A, B)
         best = align.AlignResult("init", T0, float("nan"), float("nan"))
         print(f"\nStarting from {args.init_transform} (method search skipped)")
     else:
@@ -86,8 +162,10 @@ def main():
             print(f"\n=== {m} ===")
             results[m] = fns[m](A, B, voxel=args.voxel)
 
-        best = max(results.values(),
-                   key=lambda r: (round(r.closed, 3) >= 0.6, round(r.detail, 3)))
+        excluded = None
+        if args.exclude_transform:
+            excluded = _centred(json.load(open(args.exclude_transform)), A, B)
+        best = choose(results, A, B, args.voxel, excluded)
         print(f"\nBest method: {best.method}  closed={best.closed:.3f}  "
               f"detail_fit={best.detail:.3f}  fit={best.fitness:.3f}  rmse={best.rmse:.4g}")
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

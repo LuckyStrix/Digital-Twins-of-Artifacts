@@ -57,24 +57,39 @@ def main():
                     help="view count at which the view-count term of confidence saturates")
     g.add_argument("--report", default=None,
                    help="write ICP diagnostics JSON here (default: icp_report.json next to --out)")
+    ap.add_argument("--init-transform", default=None,
+                    help="JSON 4x4 B->A transform in the sides' own frames (as *_transform.json "
+                         "writes): skip the method search and start from it (refine/seam still apply)")
     ap.add_argument("--view", action="store_true", help="open an Open3D window")
     args = ap.parse_args()
 
     A = align.load_mesh(args.A, n_sample=args.samples)
     B = align.load_mesh(args.B, n_sample=args.samples)
 
-    fns = {"opening": align.align_opening, "fpfh": align.align_fpfh,
-           "collapse": align.align_collapse}
-    methods = list(fns) if args.method == "all" else [args.method]
-    results = {}
-    for m in methods:
-        print(f"\n=== {m} ===")
-        results[m] = fns[m](A, B, voxel=args.voxel)
+    import numpy as np
+    if args.init_transform:
+        # *_transform.json is world = to_a @ T @ from_b (see the end of main);
+        # undo the centering to get T in the centred frames align.* works in.
+        world = np.asarray(json.load(open(args.init_transform)), dtype=float)
+        to_a, from_b = np.eye(4), np.eye(4)
+        to_a[:3, 3] = A.centroid
+        from_b[:3, 3] = -B.centroid
+        T0 = np.linalg.inv(to_a) @ world @ np.linalg.inv(from_b)
+        best = align.AlignResult("init", T0, float("nan"), float("nan"))
+        print(f"\nStarting from {args.init_transform} (method search skipped)")
+    else:
+        fns = {"opening": align.align_opening, "fpfh": align.align_fpfh,
+               "collapse": align.align_collapse}
+        methods = list(fns) if args.method == "all" else [args.method]
+        results = {}
+        for m in methods:
+            print(f"\n=== {m} ===")
+            results[m] = fns[m](A, B, voxel=args.voxel)
 
-    best = max(results.values(),
-               key=lambda r: (round(r.closed, 3) >= 0.6, round(r.detail, 3)))
-    print(f"\nBest method: {best.method}  closed={best.closed:.3f}  "
-          f"detail_fit={best.detail:.3f}  fit={best.fitness:.3f}  rmse={best.rmse:.4g}")
+        best = max(results.values(),
+                   key=lambda r: (round(r.closed, 3) >= 0.6, round(r.detail, 3)))
+        print(f"\nBest method: {best.method}  closed={best.closed:.3f}  "
+              f"detail_fit={best.detail:.3f}  fit={best.fitness:.3f}  rmse={best.rmse:.4g}")
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     T = best.transform
     if args.refine:

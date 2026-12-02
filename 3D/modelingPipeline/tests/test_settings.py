@@ -125,6 +125,8 @@ def test_shipped_presets_are_valid_and_ordered():
         assert {"quality_var", "img_stride_var", "r_photo_texture"} <= set(keys)
         assert s["r_photo_texture"] is True
         assert S.preset_about(p)
+    geom = {p.stem: json.loads(p.read_text())["patch_geom_var"] for p in files}
+    assert geom == {"low": False, "medium": False, "high": True}
     q = {p.stem: json.loads(p.read_text())["quality_var"] for p in files}
     assert q["low"] == "low" and q["medium"] == "medium" and q["high"] == "sharp"
 

@@ -28,6 +28,7 @@ Convention: TARGET (a.k.a. mesh A) is fixed; SOURCE (mesh B) is moved onto it.
 from dataclasses import dataclass, field
 import copy
 import numpy as np
+from pathlib import Path
 import open3d as o3d
 
 reg = o3d.pipelines.registration
@@ -212,6 +213,170 @@ class AlignResult:
     detail: float = 0.0                   # fine-scale overlap fitness (spin decider)
     log: list = field(default_factory=list)
     candidates: list = field(default_factory=list)   # [(name, fit, rmse, closed), ...]
+    refined: list = field(default_factory=list)      # [Candidate, ...] every pose _select refined
+
+
+@dataclass
+class Candidate:
+    """One refined pose of side B onto side A, with every score the chooser uses."""
+    name: str
+    T: np.ndarray
+    fit: float
+    rmse: float
+    closed: float
+    detail: float
+    detail_rmse: float
+    colour_err: float = float("nan")      # median |RGB difference| (0-1) over overlapping points
+    colour_pairs: int = 0                 # overlapping points the colour score used
+
+
+def colour_error(A: MeshData, B: MeshData, T, thr):
+    """How well the two sides' photo colours agree where they overlap under T.
+
+    Geometry alone can't tell some poses apart on near-symmetric objects (a slab
+    flipped about the wrong axis closes just as well). Colour can: at the right
+    pose the overlapping rim is the same surface seen from both sides, so its
+    colours match; at a wrong pose unrelated surfaces touch. Each side's colours
+    are first normalised by their own median so an exposure difference between
+    the two captures doesn't count. Returns (median error, number of pairs);
+    (nan, 0) without colours or overlap."""
+    if not (A.pcd.has_colors() and B.pcd.has_colors()):
+        return float("nan"), 0
+    cA = np.asarray(A.pcd.colors); cB = np.asarray(B.pcd.colors)
+    cA = cA / max(np.median(cA), 1e-3) * 0.5
+    cB = cB / max(np.median(cB), 1e-3) * 0.5
+    from scipy.spatial import cKDTree
+    P = np.asarray(B.pcd.points) @ T[:3, :3].T + T[:3, 3]
+    d, idx = cKDTree(np.asarray(A.pcd.points)).query(P, distance_upper_bound=thr)
+    ok = np.isfinite(d)
+    if not ok.any():
+        return float("nan"), 0
+    errs = np.abs(cB[ok] - cA[idx[ok]]).mean(axis=1)
+    return float(np.median(errs)), int(ok.sum())
+
+
+# --------------------------------------------------------------------------- #
+#  Silhouette consistency: the physical check for a pose
+# --------------------------------------------------------------------------- #
+@dataclass
+class SideViews:
+    """A side's undistorted photos as object masks, with their pinhole cameras
+    (COLMAP's dense/sparse model: same frame and units as that side's fused.ply)."""
+    masks: list          # bool (h, w): True on the object
+    K: list              # (fx, fy, cx, cy)
+    R: list
+    t: list
+
+
+def _read_cameras_bin(path):
+    import struct
+    buf = Path(path).read_bytes()
+    (n,) = struct.unpack_from("<Q", buf, 0)
+    off, cams = 8, {}
+    nparams = {0: 3, 1: 4, 2: 4, 3: 5, 4: 8, 5: 8, 6: 12, 7: 5, 8: 4, 9: 5, 10: 12}
+    for _ in range(n):
+        cid, model, w, h = struct.unpack_from("<iiQQ", buf, off)
+        off += 24
+        k = nparams[model]
+        cams[cid] = (model, w, h, struct.unpack_from(f"<{k}d", buf, off))
+        off += 8 * k
+    return cams
+
+
+def _read_images_bin(path):
+    import struct
+    buf = Path(path).read_bytes()
+    (n,) = struct.unpack_from("<Q", buf, 0)
+    off, ims = 8, []
+    for _ in range(n):
+        (iid,) = struct.unpack_from("<i", buf, off); off += 4
+        q = struct.unpack_from("<4d", buf, off); off += 32
+        t = struct.unpack_from("<3d", buf, off); off += 24
+        (cid,) = struct.unpack_from("<i", buf, off); off += 4
+        end = buf.index(b"\x00", off)
+        name = buf[off:end].decode(); off = end + 1
+        (n2d,) = struct.unpack_from("<Q", buf, off); off += 8 + n2d * 24
+        ims.append((name, q, t, cid))
+    return ims
+
+
+def _qvec_to_R(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def load_side_views(fused_ply, n_views=24, dilate_frac=0.02):
+    """Masks + cameras for up to `n_views` evenly spread photos of the side whose
+    COLMAP workspace holds `fused_ply`. None if the workspace has no dense model."""
+    import cv2
+    dense = Path(fused_ply).parent / "dense"
+    sp = dense / "sparse"
+    if not (sp / "images.bin").is_file() or not (sp / "cameras.bin").is_file():
+        return None
+    cams = _read_cameras_bin(sp / "cameras.bin")
+    ims = sorted(_read_images_bin(sp / "images.bin"), key=lambda r: r[0])
+    if not ims:
+        return None
+    pick = [ims[i] for i in np.linspace(0, len(ims) - 1, min(n_views, len(ims))).astype(int)]
+    v = SideViews([], [], [], [])
+    for name, q, t, cid in pick:
+        model, w, h, prm = cams[cid]
+        if model not in (0, 1):            # dense/sparse is undistorted: SIMPLE_PINHOLE / PINHOLE
+            continue
+        fx, fy, cx, cy = (prm[0], prm[0], prm[1], prm[2]) if model == 0 else prm
+        im = cv2.imread(str(dense / "images" / name), cv2.IMREAD_COLOR)
+        if im is None:
+            continue
+        m = (im.max(axis=2) > 8).astype(np.uint8)
+        r = max(1, int(dilate_frac * max(m.shape)))
+        m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+        v.masks.append(m.astype(bool)); v.K.append((fx, fy, cx, cy))
+        v.R.append(_qvec_to_R(q)); v.t.append(np.asarray(t))
+    return v if v.masks else None
+
+
+def outside_silhouette(P, views: SideViews):
+    """Mean fraction of points P (that side's frame) that project into its photos
+    but land on the background. Low at a correct pose; a wrong pose sticks
+    parts of the other side out past the outline the cameras saw."""
+    fr = []
+    for m, (fx, fy, cx, cy), R, t in zip(views.masks, views.K, views.R, views.t):
+        X = P @ R.T + t
+        z = X[:, 2]
+        front = z > 1e-9
+        u = fx * X[front, 0] / z[front] + cx - 0.5
+        v = fy * X[front, 1] / z[front] + cy - 0.5
+        h, w = m.shape
+        ui, vi = np.round(u).astype(int), np.round(v).astype(int)
+        inb = (ui >= 0) & (vi >= 0) & (ui < w) & (vi < h)
+        if inb.sum() < 50:
+            continue
+        fr.append(1.0 - m[vi[inb], ui[inb]].mean())
+    return float(np.mean(fr)) if fr else float("nan")
+
+
+def silhouette_error(A: MeshData, B: MeshData, T, views_a, views_b, n=20000):
+    """outside_silhouette of side B moved into A's frame (A's photos) and of A
+    moved into B's frame (B's photos), averaged. T is the centred B->A pose."""
+    to_a, from_b = np.eye(4), np.eye(4)
+    to_a[:3, 3] = A.centroid
+    from_b[:3, 3] = -B.centroid
+    W = to_a @ T @ from_b
+    Wi = np.linalg.inv(W)
+    rng = np.random.default_rng(0)
+    PA = np.asarray(A.pcd.points) + A.centroid
+    PB = np.asarray(B.pcd.points) + B.centroid
+    PA = PA[rng.choice(len(PA), min(n, len(PA)), replace=False)]
+    PB = PB[rng.choice(len(PB), min(n, len(PB)), replace=False)]
+    errs = []
+    if views_a is not None:
+        errs.append(outside_silhouette(PB @ W[:3, :3].T + W[:3, 3], views_a))
+    if views_b is not None:
+        errs.append(outside_silhouette(PA @ Wi[:3, :3].T + Wi[:3, 3], views_b))
+    errs = [e for e in errs if np.isfinite(e)]
+    return float(np.mean(errs)) if errs else float("nan")
 
 
 def _evaluate(src, tgt, T, thr):
@@ -271,7 +436,8 @@ def _select(scored, fit_floor, A, B, voxel, log=print):
         ranked.append((name, Tf, cf.fitness, cf.inlier_rmse, cc, df.fitness, df.inlier_rmse))
         log(f"   refine {name:18s} closed={cc:.3f}  detail_fit={df.fitness:.3f}")
     best = max(ranked, key=lambda r: (round(r[5], 3), -r[6]))
-    return best[:6]
+    refined = [Candidate(r[0], r[1], r[2], r[3], r[4], r[5], r[6]) for r in ranked]
+    return best[:6], refined
 
 
 # --------------------------------------------------------------------------- #
@@ -311,10 +477,10 @@ def align_opening(A: MeshData, B: MeshData, voxel=None, log=print, fit_floor=0.1
         scored.append((name, res.transformation, f, e, c))
         log(f"  {name:24s} fit={f:.3f}  rmse={e:.4g}  closed={c:.3f}")
 
-    name, T, f, e, c, d = _select(scored, fit_floor, A, B, voxel, log)
+    (name, T, f, e, c, d), refined = _select(scored, fit_floor, A, B, voxel, log)
     log(f"  chosen {name}: closed={c:.3f} detail_fit={d:.3f} fit={f:.3f}")
     return AlignResult("opening", T, f, e, closed=c, detail=d,
-                       candidates=[(s[0], s[2], s[3], s[4]) for s in scored])
+                       candidates=[(s[0], s[2], s[3], s[4]) for s in scored], refined=refined)
 
 
 # --------------------------------------------------------------------------- #
@@ -365,10 +531,10 @@ def align_fpfh(A: MeshData, B: MeshData, voxel=None, log=print, fit_floor=0.12):
         scored.append((f"fpfh[{fn}]", res.transformation, f, e, c))
         log(f"  {f'fpfh[{fn}]':24s} fit={f:.3f}  rmse={e:.4g}  closed={c:.3f}")
 
-    name, T, f, e, c, d = _select(scored, fit_floor, A, B, voxel, log)
+    (name, T, f, e, c, d), refined = _select(scored, fit_floor, A, B, voxel, log)
     log(f"  chosen {name}: closed={c:.3f} detail_fit={d:.3f} fit={f:.3f}")
     return AlignResult("fpfh", T, f, e, closed=c, detail=d,
-                       candidates=[(s[0], s[2], s[3], s[4]) for s in scored])
+                       candidates=[(s[0], s[2], s[3], s[4]) for s in scored], refined=refined)
 
 
 # --------------------------------------------------------------------------- #
@@ -413,10 +579,10 @@ def align_collapse(A: MeshData, B: MeshData, voxel=None, log=print, fit_floor=0.
         scored.append((f"collapse[{fn}]", res.transformation, f, e, c))
         log(f"  {f'collapse[{fn}]':24s} fit={f:.3f}  rmse={e:.4g}  closed={c:.3f}")
 
-    name, T, f, e, c, d = _select(scored, fit_floor, A, B, voxel, log)
+    (name, T, f, e, c, d), refined = _select(scored, fit_floor, A, B, voxel, log)
     log(f"  chosen {name}: closed={c:.3f} detail_fit={d:.3f} fit={f:.3f}")
     return AlignResult("collapse", T, f, e, closed=c, detail=d,
-                       candidates=[(s[0], s[2], s[3], s[4]) for s in scored])
+                       candidates=[(s[0], s[2], s[3], s[4]) for s in scored], refined=refined)
 
 
 # --------------------------------------------------------------------------- #

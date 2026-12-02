@@ -1,7 +1,8 @@
 {
-  "_about": "Fast: about 100 photos per side, low COLMAP quality, photo texture. ~1.5-2 h for a two-sided scan on the RTX 5060 Ti (Stage 2 ~45-50 min). Geometry 90-99% within 0.25 mm of medium on the test scans; ink/surface colour from the texture. Stride 4 assumes ~200 photos per camera per side (use 6 for ~300). Best for flat or gently curved objects (tablets, books, panels); for spiky or deeply recessed ones (crystal clusters) use medium: low rounds off points and leaves flat patches where the two sides meet.",
+  "_about": "Fast: about 100 photos per side, low COLMAP quality, photo texture. ~1-1.5 h for a two-sided scan on the RTX 5060 Ti (Stage 2 ~25-30 min). Geometry 90-99% within 0.25 mm of medium on the test scans; ink/surface colour from the texture. Stride 4 assumes ~200 photos per camera per side (use 6 for ~300). Best for flat or gently curved objects (tablets, books, panels); for spiky or deeply recessed ones (crystal clusters) use medium: low rounds off points and leaves flat patches where the two sides meet. Skips PatchMatch's second (geometric) pass: about 2.4x faster dense stereo, median 0.04-0.06 mm from both passes on Statua, the case and the amethyst.",
   "quality_var": "low",
   "img_stride_var": 4,
+  "patch_geom_var": false,
   "r_photo_texture": true,
   "r_texture_size": 8192,
   "r_texture_faces": 300000,

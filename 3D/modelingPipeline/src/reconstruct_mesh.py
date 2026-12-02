@@ -1508,6 +1508,29 @@ def default_obj_texture_map_path(obj_path: Path) -> Path:
     return obj_path.with_suffix(".png")
 
 
+def qc_json_path(mesh_path: Path) -> Path:
+    """Mesh sanity numbers for the runner's misalignment check."""
+    return mesh_path.with_name(mesh_path.stem + "_qc.json")
+
+
+def filled_patch_share(mesh: o3d.geometry.TriangleMesh, factor: float = 4.0) -> float:
+    """Percent of the surface area in triangles with an edge over `factor` x the
+    median edge. Poisson meshes are evenly tessellated, so big triangles are the
+    flat patches the watertight hole fill adds where there were no points. On
+    good scans this is under ~20%; when the two sides were merged in a wrong pose
+    most of the surface becomes such patches (55-70% on the cases we've seen)."""
+    V = np.asarray(mesh.vertices)
+    F = np.asarray(mesh.triangles)
+    if len(F) == 0:
+        return 0.0
+    e = np.linalg.norm(V[F[:, [1, 2, 0]]] - V[F], axis=2)
+    a = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    total = float(a.sum())
+    if total <= 0:
+        return 0.0
+    return float(a[e.max(axis=1) > factor * np.median(e)].sum() / total * 100.0)
+
+
 def pose_json_path(mesh_path: Path) -> Path:
     """4x4 JSON: the written mesh's frame from the input cloud's frame."""
     return mesh_path.with_name(mesh_path.stem + "_pose.json")
@@ -2398,6 +2421,13 @@ def main() -> int:
             print(f"pose side1 up:       {'flipped 180deg' if flipped else 'already up'}")
             if flipped:
                 mesh_from_input = np.diag([1.0, -1.0, -1.0, 1.0]) @ mesh_from_input
+    try:
+        qc = {"filled_patch_pct": round(filled_patch_share(mesh), 2),
+              "area": float(mesh.get_surface_area()), "faces": int(len(mesh.triangles))}
+        print(f"filled patches:      {qc['filled_patch_pct']:.1f}% of the surface")
+        qc_json_path(output_path).write_text(json.dumps(qc, indent=1))
+    except Exception as exc:          # never fail the run over the check
+        print(f"warning: mesh check skipped ({exc})", file=sys.stderr)
     # The input cloud's frame -> the written mesh's frame (before glTF's unit
     # scale), so the photo-texture step can put the cameras on the mesh.
     try:

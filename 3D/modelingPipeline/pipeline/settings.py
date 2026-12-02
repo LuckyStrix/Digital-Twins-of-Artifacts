@@ -129,6 +129,15 @@ REGISTRY: list[Setting] = [
     _S("img_scale_var", STR, "1", _CM, "COLMAP", "Image scale (0–1)", validate="float"),
     _S("img_stride_var", INT, 3, _CM, "COLMAP", "Image stride", min=1, max=10),
 
+    _S("patch_geom_var", BOOL, True, _CM, "Dense stereo", "Geometric-consistency pass",
+       help=("PatchMatch computes each depth map twice: from photo similarity, then "
+             "again for agreement with the neighbouring views. Off skips the second "
+             "pass (roughly half the dense-stereo time) and fuses the first-pass maps.")),
+    _S("patch_src_var", INT, 0, _CM, "Dense stereo", "Max source images per view (0 = COLMAP's 20)",
+       min=0, max=40,
+       help=("How many overlapping photos each depth map is matched against. Fewer is "
+             "faster; on a turntable many of the 20 are near-duplicates.")),
+
     _S("sift_features_var", INT, 16000, _CM, "SIFT", "Max features",
        min=1000, max=65536, step=1000),
     _S("sift_peak_var", STR, "0.0045", _CM, "SIFT", "Peak threshold", validate="float"),
@@ -304,6 +313,11 @@ REGISTRY: list[Setting] = [
              "about 5-8 MB; every website file must stay under 25 MiB.")),
 
     # ── Alignment ─────────────────────────────────────────────────────────────
+    _S("align_qc_var", BOOL, True, _AL, "FPFH alignment settings",
+       "Re-align automatically if the mesh looks misaligned",
+       help=("After Stage 4, if most of a two-sided mesh is hole-fill patches (the sign of "
+             "the two sides merged in a wrong pose), re-run the alignment once with that "
+             "pose excluded, re-mesh, and keep whichever attempt is better.")),
     _S("align_method_var", CHOICE, "all", _AL, "FPFH alignment settings", "Method",
        choices=tuple(ALIGN_METHODS)),
     _S("align_voxel_var", STR, "0", _AL, "FPFH alignment settings", "Voxel (0=auto)",
@@ -412,7 +426,7 @@ PERSISTED_KEYS = [
     "edge_band_var", "erode_px_var", "grow_chroma_var", "grow_hull_fill_var",
     "passes_var", "seg_scale_var", "model_var",
     "quality_var", "use_gpu_var", "gpu_index_var", "img_scale_var",
-    "img_stride_var",
+    "img_stride_var", "patch_geom_var", "patch_src_var",
     "sift_features_var", "sift_peak_var", "sift_edge_var",
     "sift_dsp_var", "sift_affine_var",
     "match_guided_var", "match_max_var", "fusion_mask_erode_var",
@@ -435,7 +449,7 @@ PERSISTED_KEYS = [
     "r_smooth_iters", "r_decimate_tris", "r_simplified_target_verts",
     "r_normalize_pose", "r_photo_texture", "r_texture_size", "r_texture_faces",
     "r_texture_web_faces", "r_texture_web_size",
-    "align_method_var", "align_voxel_var", "align_samples_var",
+    "align_qc_var", "align_method_var", "align_voxel_var", "align_samples_var",
     "align_refine_var", "align_thresholds_var", "align_iters_var",
     "align_points_var", "align_tol_var", "align_band_var", "align_robust_var",
     "align_seam_var", "align_seam_mode_var", "align_seam_tau_var",

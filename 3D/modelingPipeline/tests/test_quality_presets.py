@@ -96,3 +96,38 @@ def test_fit_fusion_size_reads_the_workspace(mvs, tmp_path):
     got = mvs.fusion_size_for_budget([(4000, 3000)] * 3, 4000, per_full / 4)
     assert 1990 <= got <= 2000                                      # half the side = a quarter of the pixels
     assert mvs.fusion_size_for_budget([(4000, 3000)] * 3, 4000, 1.0) == 256   # never below 256 px
+
+
+def test_dense_speed_defaults_keep_colmap_behaviour(mvs, monkeypatch):
+    monkeypatch.delenv("FIPMESH_COLMAP_PATCH_GEOM_CONSISTENCY", raising=False)
+    monkeypatch.delenv("FIPMESH_COLMAP_PATCH_MAX_SRC_IMAGES", raising=False)
+    assert mvs.dense_speed_config() == (True, 0)
+    monkeypatch.setenv("FIPMESH_COLMAP_PATCH_GEOM_CONSISTENCY", "0")
+    monkeypatch.setenv("FIPMESH_COLMAP_PATCH_MAX_SRC_IMAGES", "10")
+    assert mvs.dense_speed_config() == (False, 10)
+
+
+def test_limit_source_images(mvs, tmp_path):
+    stereo = tmp_path / "stereo"
+    stereo.mkdir()
+    cfg = stereo / "patch-match.cfg"
+    cfg.write_text("cam1/0001.jpg\n__auto__, 20\ncam1/0003.jpg\n__auto__, 5\n"
+                   "cam2/0001.jpg\na.jpg, b.jpg, c.jpg\n")
+    assert mvs.limit_source_images(tmp_path, 10) == 3
+    assert cfg.read_text().splitlines() == [
+        "cam1/0001.jpg", "__auto__, 10", "cam1/0003.jpg", "__auto__, 5",
+        "cam2/0001.jpg", "a.jpg, b.jpg, c.jpg"]
+    assert mvs.limit_source_images(tmp_path, 2) == 3
+    assert cfg.read_text().splitlines()[5] == "a.jpg, b.jpg"
+    assert mvs.limit_source_images(tmp_path / "missing", 2) == 0
+
+
+def test_dense_speed_settings_reach_the_env():
+    s = S.Settings.defaults()
+    env = colmap_env(s, {})
+    assert env["FIPMESH_COLMAP_PATCH_GEOM_CONSISTENCY"] == "1"
+    assert env["FIPMESH_COLMAP_PATCH_MAX_SRC_IMAGES"] == "0"
+    s.update(patch_geom_var=False, patch_src_var=10)
+    env = colmap_env(s, {})
+    assert env["FIPMESH_COLMAP_PATCH_GEOM_CONSISTENCY"] == "0"
+    assert env["FIPMESH_COLMAP_PATCH_MAX_SRC_IMAGES"] == "10"

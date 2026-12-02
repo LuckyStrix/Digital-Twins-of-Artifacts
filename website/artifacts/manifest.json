@@ -1,6 +1,23 @@
 {
   "artifacts": [
     {
+      "id": "Hieratic-Fragment-Book-of-the-Dead",
+      "name": "Hieratic Fragment of the Book of the Dead",
+      "type": "papyrus",
+      "description": "Papyrus roll in the RIT Cary Graphic Arts Collection. Egypt, c. 323-30 BCE. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
+      "order": 1,
+      "model": "Hieratic-Fragment-Book-of-the-Dead/side1.glb",
+      "back": "Hieratic-Fragment-Book-of-the-Dead/side2.glb"
+    },
+    {
+      "id": "Hieroglyphic-Fragment",
+      "name": "Hieroglyphic scroll fragment",
+      "type": "papyrus",
+      "description": "Papyrus roll in the RIT Cary Graphic Arts Collection. Egypt, c. 1500 BCE. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
+      "order": 1,
+      "model": "Hieroglyphic-Fragment/Hieroglyph-rotated.glb"
+    },
+    {
       "id": "realTablet",
       "name": "Sumerian Cuneiform tablet",
       "type": "tablet",
@@ -21,6 +38,15 @@
       "linkLabel": "Cary Collection Link"
     },
     {
+      "id": "taliput",
+      "name": "Taliput Palm-Leaf Manuscript",
+      "type": "papyrus",
+      "description": "Palm-leaf manuscript in the RIT Cary Graphic Arts Collection, about 250 x 59 mm. Unlike the flat papyrus scans, this is a 3D model, scanned from both sides and textured from the photographs, so it can be turned over to see the writing on both faces. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
+      "view": "3d",
+      "order": 1,
+      "model": "taliput/model_textured_simplified.glb"
+    },
+    {
       "id": "amethyst",
       "name": "Amethyst Cluster",
       "type": "specimen",
@@ -35,21 +61,6 @@
       "link": "https://www.rit.edu/chipr/misha",
       "linkLabel": "About MISHA",
       "msi": "ege-30/msi/msi_manifest.json"
-    },
-    {
-      "id": "Hieratic-Fragment-Book-of-the-Dead",
-      "name": "Hieratic Fragment of the Book of the Dead",
-      "type": "papyrus",
-      "description": "Papyrus roll in the RIT Cary Graphic Arts Collection. Egypt, c. 323-30 BCE. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
-      "model": "Hieratic-Fragment-Book-of-the-Dead/side1.glb",
-      "back": "Hieratic-Fragment-Book-of-the-Dead/side2.glb"
-    },
-    {
-      "id": "Hieroglyphic-Fragment",
-      "name": "Hieroglyphic scroll fragment",
-      "type": "papyrus",
-      "description": "Papyrus roll in the RIT Cary Graphic Arts Collection. Egypt, c. 1500 BCE. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
-      "model": "Hieroglyphic-Fragment/Hieroglyph-rotated.glb"
     },
     {
       "id": "mainDemotablet",
@@ -72,6 +83,20 @@
       "type": "tablet",
       "description": "This is a placeholder artifact lent to us by the RIT Cary Graphic Arts Collection to test our systems with, and is a sample of what a real cuneiform tablet may look like.",
       "model": "demoTablet2/demo2.glb"
+    },
+    {
+      "id": "statua-antiqua",
+      "name": "Statua Antiqua",
+      "type": "manuscript",
+      "description": "Manuscript book in the RIT Cary Graphic Arts Collection, about 157 x 118 x 65 mm. 3D model scanned from both sides, with a texture taken from the full-resolution photographs. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
+      "model": "statua-antiqua/model_textured_simplified.glb"
+    },
+    {
+      "id": "statua-antiqua-case",
+      "name": "Statua Antiqua (case)",
+      "type": "manuscript",
+      "description": "The case of the Statua Antiqua, in the RIT Cary Graphic Arts Collection, about 198 x 147 x 50 mm. 3D model scanned from both sides, with a texture taken from the full-resolution photographs. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.",
+      "model": "statua-antiqua-case/model_textured_simplified.glb"
     },
     {
       "id": "demoTablet3",

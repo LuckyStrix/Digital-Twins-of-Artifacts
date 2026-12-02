@@ -45,6 +45,9 @@ Notes on the `.txt` format:
   `specimen` is for natural objects (minerals, fossils, shells); like any
   type without its own icon it gets the generic one, and every type but
   `papyrus` gets the relief lighting.
+- `View` is optional: `3D` lets the viewer rotate an artifact whose type is
+  normally shown flat and rotation-locked (`papyrus`), e.g. a palm leaf
+  scanned as a true 3D model; `flat` locks one that would otherwise rotate.
 - `Order` is optional: a number, e.g. `Order: 1`. Artifacts with one
   come first in their type group, lowest first; the rest follow
   alphabetically by name. Put it above `Description:` (which runs to the

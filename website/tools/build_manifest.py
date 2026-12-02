@@ -45,6 +45,10 @@ The .txt file is written like this (field order doesn't matter):
 Everything after "Description:" up to end of file is captured as the
 description. A blank line starts a new paragraph.
 
+"View" is optional: "3D" lets the viewer rotate an artifact whose type is
+normally shown flat and rotation-locked (papyrus), e.g. a palm leaf scanned
+as a true 3D model; "flat" locks one that would otherwise rotate.
+
 "Order" is optional: a number. Artifacts with one come first in their type
 group, lowest first; the rest follow alphabetically by name. Put it above
 "Description:", which runs to the end of the file.
@@ -98,7 +102,7 @@ from pathlib import Path
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent.parent / "artifacts"
 MANIFEST_PATH = ARTIFACTS_DIR / "manifest.json"
-FIELD_RE = re.compile(r"^\s*(name|type|order|description|link\s*label|link)\s*:\s*(.*)$", re.IGNORECASE)
+FIELD_RE = re.compile(r"^\s*(name|type|order|view|description|link\s*label|link)\s*:\s*(.*)$", re.IGNORECASE)
 ORDER_PATH = ARTIFACTS_DIR / "order.json"
 MODEL_PATTERNS = ["*.glb", "*.gltf", "*.obj"]
 
@@ -135,7 +139,7 @@ def is_two_sided(models):
 
 
 def parse_info_txt(text):
-    fields = {"name": [], "type": [], "order": [], "description": [], "link": [], "linklabel": []}
+    fields = {"name": [], "type": [], "order": [], "view": [], "description": [], "link": [], "linklabel": []}
     current = None
     for raw_line in text.splitlines():
         match = FIELD_RE.match(raw_line)
@@ -164,6 +168,7 @@ def parse_info_txt(text):
         "name": join("name"),
         "type": join("type"),
         "order": join("order"),
+        "view": join("view"),
         "description": join("description"),
         "link": join("link"),
         "linklabel": join("linklabel"),
@@ -224,6 +229,13 @@ def build():
             "type": info["type"],
             "description": info["description"],
         }
+        if info["view"]:
+            view = info["view"].strip().lower()
+            if view in ("3d", "flat"):
+                entry["view"] = view
+            else:
+                print(f"warn '{folder.name}': View '{info['view']}' should be 3D or flat, ignoring it",
+                      file=sys.stderr)
         if info["order"]:
             try:
                 entry["order"] = float(info["order"])

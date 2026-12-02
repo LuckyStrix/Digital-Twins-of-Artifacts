@@ -210,7 +210,12 @@ stackedPanels.forEach(({ wrapper, toggle, panel, label }) => {
 // Artifact types whose model orbit should be locked to a fixed angle —
 // papyrus is thin and was authored to be read from one side, not spun.
 const ROTATION_LOCKED_TYPES = ["papyrus"];
+// The artifact's info.txt "View:" overrides its type: "3d" rotates a papyrus
+// scanned as a true 3D model, "flat" locks anything else.
+let artifactView = "";
 function isRotationLocked(type) {
+  if (artifactView === "3d") return false;
+  if (artifactView === "flat") return true;
   return ROTATION_LOCKED_TYPES.includes((type || "").trim().toLowerCase());
 }
 
@@ -878,6 +883,7 @@ async function init() {
   populateInfoPanel(artifact, "Artifact Viewer");
   populateCrossLink(artifact, "msi");
 
+  artifactView = (artifact.view || "").toLowerCase();
   setStatus("Loading model…");
   loadScene(
     `artifacts/${artifact.model}`,

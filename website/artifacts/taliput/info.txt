@@ -1,0 +1,5 @@
+Name: Taliput Palm-Leaf Manuscript
+Type: papyrus
+View: 3D
+Order: 1
+Description: Palm-leaf manuscript in the RIT Cary Graphic Arts Collection, about 250 x 59 mm. Unlike the flat papyrus scans, this is a 3D model, scanned from both sides and textured from the photographs, so it can be turned over to see the writing on both faces. Rights: RIT Libraries makes materials from its collections available for educational and research purposes pursuant to U.S. Copyright Law. You are free to use this Item in any way that is permitted by the copyright and related rights legislation that applies to your use. It is your responsibility to obtain permission from the copyright holder to publish or reproduce images in print or electronic form.

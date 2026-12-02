@@ -162,11 +162,16 @@ leave everything else as it is. Load one from the command palette
 (**Ctrl+P → "Load preset: low"**), then **Ctrl+S** if it should stay the
 default. Each file's `_about` says what it is for.
 
-| Preset | Quality | Stride* | Photos per side* | Two-sided scan (RTX 5060 Ti) |
-|---|---|---|---|---|
-| low | `low` | 4 | ~100 | ~1.5-2 h (Stage 2 ~45-50 min) |
-| medium | `medium` | 2 | ~200 | ~5 h (Stage 2 ~3-3.5 h) |
-| high | `sharp` | 2 | ~200 | ~12-13 h |
+| Preset | Quality | Geometric pass | Stride* | Photos per side* | Two-sided scan (RTX 5060 Ti) |
+|---|---|---|---|---|---|
+| low | `low` | off | 4 | ~100 | ~1-1.5 h (Stage 2 ~25-30 min) |
+| medium | `medium` | off | 2 | ~200 | ~2-2.5 h (Stage 2 ~1.5-2 h) |
+| high | `sharp` | on | 2 | ~200 | ~12-13 h |
+
+`low` and `medium` skip PatchMatch's second (geometric-consistency) pass,
+which made dense stereo about 2.4x faster with the mesh a median 0.04-0.06 mm
+from the two-pass one on Statua, the case and the amethyst (slightly more fine
+surface noise, not visible in the textured models).
 
 \* Strides assume about 200 photos per camera per side; for a ~300-photo
 capture use 6 / 3 / 3. With the photo texture, `low` keeps ink and surface
@@ -299,6 +304,11 @@ full detail on any field.
 - **Use GPU** / **GPU index** — enable CUDA dense matching/fusion and pick
   which GPU (`-1` = auto-select).
 - **Image scale (0–1)** — downscale images before feature extraction.
+- **Dense stereo** — **Geometric-consistency pass** (default on): PatchMatch
+  computes each depth map twice, the second time for agreement with the
+  neighbouring views; off skips that pass (about 2.4x faster dense stereo, see
+  Presets) and fuses the first-pass maps. **Max source images per view**
+  (0 = COLMAP's 20): fewer is faster, but 10 only saved ~18% on the test scans.
 - **Image stride** — despite living on this tab, this drives Stage 1's own
   frame-skipping (`process_photos.py --stride N`, keep every Nth photo) so
   that COLMAP only ever receives the already-filtered images; COLMAP itself
@@ -462,6 +472,21 @@ Mirrors `src/reconstruct_mesh.py`'s CLI options (`python3 src/reconstruct_mesh.p
   variant shares the same pose.
 
 ### Alignment tab
+
+Stage 3 tries several candidate poses for side 2 (opening, FPFH, collapse) and
+picks one. Candidates whose points stick out of the other side's photo outlines
+(each side's `dense/images` against the black fill) more than 2% beyond the
+best are vetoed first: near-symmetric pieces (the amethyst slab) otherwise let
+a wrongly flipped or partly stacked pose win on fine-detail fit. Among the rest
+the most closed shape with the best fine-detail fit wins. The log's
+`[choose]` table lists every candidate's scores.
+
+**Re-align automatically if the mesh looks misaligned** (default on): after
+Stage 4, if over 35% of a two-sided mesh is hole-fill patches (good scans
+measured 0.4-19%, misaligned merges 59-72%; Stage 4 writes the number to
+`recon/recon_mesh_recon_qc.json`), Stage 3 runs again with that pose excluded,
+the mesh is rebuilt, and the better attempt is kept (the first stays as
+`*_attempt1`).
 
 Controls `alignment/run.py`, Stage 3 (only runs when a Secondary side folder is
 set on the Inputs tab).

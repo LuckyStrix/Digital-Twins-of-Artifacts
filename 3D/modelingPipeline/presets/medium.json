@@ -1,7 +1,8 @@
 {
-  "_about": "Standard: about 200 photos per side, medium COLMAP quality, photo texture. ~5 h for a two-sided scan (Stage 2 ~3-3.5 h). Stride 2 assumes ~200 photos per camera per side (use 3 for ~300).",
+  "_about": "Standard: about 200 photos per side, medium COLMAP quality, photo texture. ~2-2.5 h for a two-sided scan (Stage 2 ~1.5-2 h). Stride 2 assumes ~200 photos per camera per side (use 3 for ~300). Skips PatchMatch's second (geometric) pass: dense stereo about 2.4x faster (163 -> 68 min for 200 photos/side) and a two-sided scan about 2-2.5 h from raw photos, median 0.04-0.05 mm from both passes on Statua, the case and the amethyst.",
   "quality_var": "medium",
   "img_stride_var": 2,
+  "patch_geom_var": false,
   "r_photo_texture": true,
   "r_texture_size": 8192,
   "r_texture_faces": 300000,
